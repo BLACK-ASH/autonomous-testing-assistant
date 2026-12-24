@@ -1,4 +1,5 @@
-import { handleRequest, MAX_LINE_BYTES, type RunnerResponse } from "./protocol.js";
+import { handleRequest, MAX_LINE_BYTES, validateRequest, type RunnerResponse, type RunnerRequest } from "./protocol.js";
+import { runBrowserTest } from "./browser.js";
 
 function respond(obj: RunnerResponse): void {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -6,6 +7,28 @@ function respond(obj: RunnerResponse): void {
 
 function parseJson(line: string): unknown {
   return JSON.parse(line) as unknown;
+}
+
+async function dispatch(req: RunnerRequest): Promise<RunnerResponse> {
+  if (req.action === "browser_test") {
+    try {
+      const result = await runBrowserTest(req.payload as never);
+      return { id: req.id, ok: true, result };
+    } catch (e) {
+      return {
+        id: req.id,
+        ok: false,
+        error: { code: "BROWSER_ERROR", message: (e as Error).message.slice(0, 500) },
+      };
+    }
+  }
+  return handleRequest({ id: req.id, action: req.action, ...(req.payload ? { payload: req.payload } : {}) });
+}
+
+async function handleRaw(raw: unknown): Promise<RunnerResponse> {
+  const v = validateRequest(raw);
+  if (!v.ok) return { id: v.id, ok: false, error: v.error };
+  return dispatch(v.req);
 }
 
 export async function main(argv = process.argv.slice(2)): Promise<void> {
@@ -23,7 +46,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return;
     }
     try {
-      respond(handleRequest(parseJson(raw)));
+      respond(await handleRaw(parseJson(raw)));
     } catch {
       respond({ id: "", ok: false, error: { code: "INVALID_JSON", message: "invalid JSON" } });
       process.exitCode = 2;
@@ -51,7 +74,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         continue;
       }
       try {
-        respond(handleRequest(parseJson(line)));
+        respond(await handleRaw(parseJson(line)));
       } catch {
         respond({ id: "", ok: false, error: { code: "INVALID_JSON", message: "invalid JSON" } });
       }
@@ -64,7 +87,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return;
     }
     try {
-      respond(handleRequest(parseJson(tail)));
+      respond(await handleRaw(parseJson(tail)));
     } catch {
       respond({ id: "", ok: false, error: { code: "INVALID_JSON", message: "invalid JSON" } });
     }
