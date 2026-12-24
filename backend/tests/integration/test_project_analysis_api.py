@@ -48,6 +48,20 @@ def test_connect_list_analyze_and_get_latest(tmp_path, monkeypatch):
         assert ("api_endpoint", "GET", "/health") in surfaces
 
 
+def test_recommendations_endpoint_returns_rationale(tmp_path, monkeypatch):
+    with _client(tmp_path, monkeypatch) as client:
+        r = client.post("/api/projects", json={"name": "fixture", "root_path": FIXTURE})
+        pid = r.json()["project"]["id"]
+        client.post(f"/api/projects/{pid}/analyze")
+        recs = client.get(f"/api/projects/{pid}/recommendations")
+        assert recs.status_code == 200
+        items = recs.json()["items"]
+        assert any(i["kind"] == "api_probe" for i in items)
+        assert any(i["kind"] == "browser_flow" for i in items)
+        assert any(i["kind"] == "project_test" for i in items)
+        assert all(i["rationale"] for i in items)
+
+
 def test_rejects_path_outside_allowed_roots(tmp_path, monkeypatch):
     with _client(tmp_path, monkeypatch) as client:
         r = client.post("/api/projects", json={"name": "bad", "root_path": "/tmp"})
