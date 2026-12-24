@@ -16,7 +16,7 @@ def test_migrate_idempotent(tmp_path):
     try:
         rows = conn.execute("SELECT version, name FROM schema_migrations").fetchall()
         assert len(rows) == 1
-        assert rows[0]["version"] == 1
+        assert rows[0]["version"] == 2
     finally:
         conn.close()
 
