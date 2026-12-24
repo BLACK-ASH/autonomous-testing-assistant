@@ -1,11 +1,11 @@
-"""SQLite schema (Phase 0 foundation). Additive migrations only.
+"""SQLite schema (Phase 0/1 foundation). Additive migrations only.
 
 Stores metadata/indexes; artifacts live on FS. No secret values stored.
 """
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys=ON;
@@ -56,4 +56,83 @@ CREATE INDEX IF NOT EXISTS idx_logs_ts ON logs(ts);
 CREATE INDEX IF NOT EXISTS idx_logs_execution ON logs(execution_id);
 CREATE INDEX IF NOT EXISTS idx_logs_correlation ON logs(correlation_id);
 CREATE INDEX IF NOT EXISTS idx_logs_severity ON logs(severity);
+
+CREATE TABLE IF NOT EXISTS project_profiles (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    adapter_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    profile_json TEXT NOT NULL DEFAULT '{}',
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_project_profiles_project ON project_profiles(project_id);
+
+CREATE TABLE IF NOT EXISTS source_files (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    rel_path TEXT NOT NULL,
+    language TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+    FOREIGN KEY(profile_id) REFERENCES project_profiles(id) ON DELETE CASCADE,
+    UNIQUE(profile_id, rel_path)
+);
+CREATE INDEX IF NOT EXISTS idx_source_files_profile ON source_files(profile_id);
+
+CREATE TABLE IF NOT EXISTS symbols (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    source_file_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    start_line INTEGER NOT NULL,
+    end_line INTEGER NOT NULL,
+    signature TEXT NOT NULL DEFAULT '',
+    exported INTEGER NOT NULL DEFAULT 0,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+    FOREIGN KEY(profile_id) REFERENCES project_profiles(id) ON DELETE CASCADE,
+    FOREIGN KEY(source_file_id) REFERENCES source_files(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_symbols_profile ON symbols(profile_id);
+CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(source_file_id);
+
+CREATE TABLE IF NOT EXISTS surfaces (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    method TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    source_file_id TEXT,
+    symbol_id TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+    FOREIGN KEY(profile_id) REFERENCES project_profiles(id) ON DELETE CASCADE,
+    FOREIGN KEY(source_file_id) REFERENCES source_files(id) ON DELETE SET NULL,
+    FOREIGN KEY(symbol_id) REFERENCES symbols(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_surfaces_profile ON surfaces(profile_id);
+
+CREATE TABLE IF NOT EXISTS test_cases (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    rel_path TEXT NOT NULL DEFAULT '',
+    framework TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'discovered',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+    FOREIGN KEY(profile_id) REFERENCES project_profiles(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_test_cases_profile ON test_cases(profile_id);
 """

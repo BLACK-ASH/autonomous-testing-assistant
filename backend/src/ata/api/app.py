@@ -13,7 +13,7 @@ from ata.core.db import db_session
 from ata.core.logging.broker import LogBroker
 from ata.core.logging.logger import configure_logging, get_logger
 
-from .routes import health_router, logs_router
+from .routes import health_router, logs_router, projects_router
 
 
 @asynccontextmanager
@@ -47,9 +47,10 @@ def create_app() -> FastAPI:
             f"http://127.0.0.1:{settings.dashboard_port}",
         ],
         allow_credentials=False,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["content-type"],
     )
     app.include_router(health_router)
     app.include_router(logs_router)
+    app.include_router(projects_router)
     return app

@@ -18,6 +18,7 @@ dist/
 data/
 .env
 .env.*
+!backend/tests/fixtures/**/.env.example
 *.log
 
 # OS/editor

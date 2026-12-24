@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Saher occupies these; ATA must never bind them.
 SAHER_OCCUPIED_PORTS: frozenset[int] = frozenset({80, 3000, 4000, 6379, 8001, 27017})
@@ -31,6 +32,9 @@ class Settings(BaseSettings):
     allow_external_bind: bool = False
     # Internal guard; always unioned with Saher ports.
     blocked_ports: frozenset[int] = SAHER_OCCUPIED_PORTS
+    # Project paths must resolve under one of these roots (no secrets copied).
+    # Comma-separated env var supported: ATA_ALLOWED_PROJECT_ROOTS=/a,/b
+    allowed_project_roots: Annotated[list[str], NoDecode] = Field(default_factory=lambda: [str(Path.home())])
 
     @field_validator("api_port", "dashboard_port")
     @classmethod
@@ -69,10 +73,32 @@ class Settings(BaseSettings):
             raise ValueError("max_log_emit_bytes must be between 256 and 1000000")
         return v
 
+    @field_validator("allowed_project_roots", mode="before")
+    @classmethod
+    def _parse_roots(cls, v: object) -> list[str]:
+        if v is None:
+            return [str(Path.home())]
+        if isinstance(v, str):
+            parts = [p.strip() for p in v.split(",")]
+            return [p for p in parts if p]
+        if isinstance(v, list):
+            return [str(x) for x in v]
+        raise ValueError("allowed_project_roots must be a list or comma-separated string")
+
+    @field_validator("allowed_project_roots")
+    @classmethod
+    def _roots_non_empty(cls, v: object) -> list[str]:
+        items = v if isinstance(v, list) else [str(v)]
+        roots = [str(Path(str(x)).expanduser()) for x in items if str(x).strip()]
+        if not roots:
+            raise ValueError("allowed_project_roots must not be empty")
+        return roots
+
     @model_validator(mode="after")
     def _validate_security(self) -> Settings:
         # Always block Saher ports, even if env tries to override blocked_ports.
         object.__setattr__(self, "blocked_ports", frozenset(self.blocked_ports) | SAHER_OCCUPIED_PORTS)
+        object.__setattr__(self, "allowed_project_roots", [str(Path(x).expanduser()) for x in self.allowed_project_roots])
         if self.api_host not in _LOOPBACK_HOSTS and not self.allow_external_bind:
             raise ValueError("api_host must be loopback unless allow_external_bind=true")
         self.validate_ports()
