@@ -1,11 +1,11 @@
-"""SQLite schema (Phase 0/1 foundation). Additive migrations only.
+"""SQLite schema (Phase 0/1/2 foundation). Additive migrations only.
 
 Stores metadata/indexes; artifacts live on FS. No secret values stored.
 """
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys=ON;
@@ -135,4 +135,25 @@ CREATE TABLE IF NOT EXISTS test_cases (
     FOREIGN KEY(profile_id) REFERENCES project_profiles(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_test_cases_profile ON test_cases(profile_id);
+
+CREATE TABLE IF NOT EXISTS evidence (
+    id TEXT PRIMARY KEY,
+    execution_id TEXT NOT NULL,
+    test_id TEXT,
+    correlation_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    severity TEXT NOT NULL DEFAULT 'INFO',
+    message TEXT NOT NULL DEFAULT '',
+    ts TEXT NOT NULL,
+    file TEXT,
+    line INTEGER,
+    stack_trace TEXT,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    artifact_path TEXT,
+    FOREIGN KEY(execution_id) REFERENCES executions(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_execution ON evidence(execution_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_test ON evidence(test_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_source ON evidence(source, severity);
 """

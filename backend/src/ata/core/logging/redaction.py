@@ -162,3 +162,8 @@ def redact_event_dict(event: dict[str, Any]) -> dict[str, Any]:
 def redact_text(text: str) -> str:
     """Redact a plain text blob (stack traces, exception strings)."""
     return _redact_string(text)
+
+
+def redact_multiline(text: str) -> str:
+    """Redact line by line so multi-line logs are not mistaken for one query string."""
+    return "\n".join(redact_text(line) for line in text.splitlines())
