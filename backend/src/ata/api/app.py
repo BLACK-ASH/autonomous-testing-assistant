@@ -1,0 +1,55 @@
+"""FastAPI app foundation (Phase 0). Local-first, no auth, no secrets exposed."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from ata import __version__
+from ata.core.config import get_settings
+from ata.core.db import db_session
+from ata.core.logging.broker import LogBroker
+from ata.core.logging.logger import configure_logging, get_logger
+
+from .routes import health_router, logs_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    settings.ensure_dirs()
+    configure_logging(
+        log_dir=settings.log_dir,
+        level=settings.log_level,
+        max_bytes=settings.log_max_bytes,
+        backup_count=settings.log_backup_count,
+    )
+    # Ensure DB exists/migrated.
+    with db_session(settings.db_path):
+        pass
+    app.state.settings = settings
+    app.state.log_broker = LogBroker()
+    log = get_logger("api")
+    log.info("backend started", api_port=settings.api_port, data_dir=str(settings.data_dir))
+    yield
+    log.info("backend stopped")
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()  # validates ports early
+    app = FastAPI(title="Autonomous Testing Assistant", version=__version__, lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            f"http://localhost:{settings.dashboard_port}",
+            f"http://127.0.0.1:{settings.dashboard_port}",
+        ],
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["content-type"],
+    )
+    app.include_router(health_router)
+    app.include_router(logs_router)
+    return app
