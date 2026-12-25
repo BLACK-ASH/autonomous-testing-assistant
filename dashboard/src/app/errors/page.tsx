@@ -4,17 +4,17 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
-import { API_BASE, listErrors, type EvidenceItem } from "@/lib/api";
+import { API_BASE, listErrors, type Correlation, type EvidenceItem } from "@/lib/api";
 
 function ErrorExplorerContent() {
   const params = useSearchParams();
   const [executionId, setExecutionId] = useState(params.get("execution") || "");
-  const [items, setItems] = useState<EvidenceItem[]>([]);
-  const [selected, setSelected] = useState<EvidenceItem | null>(null);
+  const [items, setItems] = useState<Array<EvidenceItem & { correlations?: Correlation[] }>>([]);
+  const [selected, setSelected] = useState<(EvidenceItem & { correlations?: Correlation[] }) | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    listErrors(executionId ? { execution_id: executionId } : {})
+    listErrors(executionId ? { execution_id: executionId, include_correlation: true } : { include_correlation: false })
       .then((d) => {
         setItems(d.items);
         setSelected(d.items[0] || null);
@@ -116,6 +116,22 @@ function ErrorExplorerContent() {
                     ))}
                   </div>
                 </div>
+              ) : null}
+              {executionId && selected.correlations?.length ? (
+                <div>
+                  <div className="text-slate-500 mb-1">Correlations</div>
+                  <div className="space-y-2 text-xs">
+                    {selected.correlations.map((c) => (
+                      <div key={c.id} className="rounded bg-slate-50 p-2">
+                        <div className="font-mono">{c.kind} ({c.confidence.toFixed(2)})</div>
+                        <div>{c.summary}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2"><Link className="underline text-xs" href={`/localization?execution=${encodeURIComponent(executionId)}`}>Open fault localization</Link></div>
+                </div>
+              ) : executionId ? (
+                <div className="text-xs text-slate-500">No correlations loaded for this evidence. <Link className="underline" href={`/localization?execution=${encodeURIComponent(executionId)}`}>Open fault localization</Link></div>
               ) : null}
             </div>
           ) : <div className="text-sm text-slate-500">Select an error to inspect its evidence.</div>}

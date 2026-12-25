@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ata.core.logging.redaction import redact_multiline
 from ata.execution.recommendations import recommend_tests
+from ata.localization.service import LocalizationService, read_source_snippet
 from ata.projects.repository import ProjectRepository
 
 router = APIRouter(prefix="/api/executions", tags=["executions"])
@@ -74,6 +75,34 @@ def _check_server(server: Any, blocked_ports: set[int]) -> None:
     port = server.get("port", 18080)
     if not isinstance(port, int) or not (1 <= port <= 65535) or port in blocked_ports:
         raise HTTPException(status_code=400, detail="server.port is invalid or blocked")
+
+
+def _with_snippets(localization: dict[str, Any], request: Request) -> dict[str, Any]:
+    """Attach read-only redacted source snippets for ranked suspects."""
+    if not localization:
+        return localization
+    orch = _orch(request)
+    execution_id = localization.get("execution_id")
+    project_root = None
+    from ata.core.db import db_session
+    with db_session(orch.db_path) as conn:
+        row = conn.execute(
+            "SELECT p.root_path FROM executions e LEFT JOIN projects p ON p.id=e.project_id WHERE e.id=?",
+            (execution_id,),
+        ).fetchone()
+        if row:
+            project_root = row["root_path"]
+    suspects = []
+    for s in localization.get("suspects", []):
+        item = dict(s)
+        if project_root and item.get("file_path"):
+            item["snippet"] = read_source_snippet(project_root, item["file_path"], item.get("line_start"), item.get("line_end"))
+        else:
+            item["snippet"] = None
+        suspects.append(item)
+    out = dict(localization)
+    out["suspects"] = suspects
+    return out
 
 
 def _check_base_url(base_url: str, blocked_ports: set[int]) -> tuple[str, int]:
@@ -245,10 +274,51 @@ async def list_evidence(execution_id: str, request: Request, source: str | None 
 
 
 @router.get("/{execution_id}/errors")
-async def list_execution_errors(execution_id: str, request: Request, limit: int = 200) -> dict[str, Any]:
-    if _orch(request).get(execution_id) is None:
+async def list_execution_errors(execution_id: str, request: Request, limit: int = 200, include_correlation: bool = False) -> dict[str, Any]:
+    orch = _orch(request)
+    if orch.get(execution_id) is None:
         raise HTTPException(status_code=404, detail="Execution not found")
-    return {"items": _orch(request).evidence.list_errors(execution_id=execution_id, limit=limit)}
+    items = orch.evidence.list_errors(execution_id=execution_id, limit=limit)
+    if include_correlation:
+        corr = LocalizationService(orch.db_path).list_correlations_for_evidence(execution_id)
+        for item in items:
+            item["correlations"] = corr.get(item["id"], [])
+    return {"items": items}
+
+
+@router.post("/{execution_id}/localization")
+async def compute_localization(execution_id: str, request: Request, force: bool = True) -> dict[str, Any]:
+    orch = _orch(request)
+    if orch.get(execution_id) is None:
+        raise HTTPException(status_code=404, detail="Execution not found")
+    svc = LocalizationService(orch.db_path)
+    try:
+        result = svc.compute_for_execution(execution_id, force=force)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="Execution not found") from e
+    return {"localization": _with_snippets(result, request)}
+
+
+@router.get("/{execution_id}/localization")
+async def get_localization(execution_id: str, request: Request) -> dict[str, Any]:
+    orch = _orch(request)
+    execution = orch.get(execution_id)
+    if execution is None:
+        raise HTTPException(status_code=404, detail="Execution not found")
+    svc = LocalizationService(orch.db_path)
+    result = svc.get_for_execution(execution_id)
+    if result is None:
+        result = svc.compute_for_execution(execution_id, force=False)
+    return {"localization": _with_snippets(result, request)}
+
+
+@router.get("/{execution_id}/correlations")
+async def get_correlations(execution_id: str, request: Request) -> dict[str, Any]:
+    orch = _orch(request)
+    if orch.get(execution_id) is None:
+        raise HTTPException(status_code=404, detail="Execution not found")
+    result = LocalizationService(orch.db_path).get_for_execution(execution_id)
+    return {"items": (result or {}).get("correlations", [])}
 
 
 @router.get("/{execution_id}/artifacts/{artifact_path:path}")

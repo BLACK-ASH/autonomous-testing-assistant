@@ -5,7 +5,7 @@ Stores metadata/indexes; artifacts live on FS. No secret values stored.
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys=ON;
@@ -156,4 +156,65 @@ CREATE TABLE IF NOT EXISTS evidence (
 CREATE INDEX IF NOT EXISTS idx_evidence_execution ON evidence(execution_id);
 CREATE INDEX IF NOT EXISTS idx_evidence_test ON evidence(test_id);
 CREATE INDEX IF NOT EXISTS idx_evidence_source ON evidence(source, severity);
+
+CREATE TABLE IF NOT EXISTS correlations (
+    id TEXT PRIMARY KEY,
+    execution_id TEXT NOT NULL,
+    evidence_id TEXT,
+    kind TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    summary TEXT NOT NULL DEFAULT '',
+    source_file_id TEXT,
+    symbol_id TEXT,
+    surface_id TEXT,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(execution_id) REFERENCES executions(id) ON DELETE CASCADE,
+    FOREIGN KEY(evidence_id) REFERENCES evidence(id) ON DELETE CASCADE,
+    FOREIGN KEY(source_file_id) REFERENCES source_files(id) ON DELETE SET NULL,
+    FOREIGN KEY(symbol_id) REFERENCES symbols(id) ON DELETE SET NULL,
+    FOREIGN KEY(surface_id) REFERENCES surfaces(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_correlations_execution ON correlations(execution_id);
+CREATE INDEX IF NOT EXISTS idx_correlations_evidence ON correlations(evidence_id);
+
+CREATE TABLE IF NOT EXISTS localization_runs (
+    id TEXT PRIMARY KEY,
+    execution_id TEXT NOT NULL UNIQUE,
+    project_id TEXT,
+    profile_id TEXT,
+    status TEXT NOT NULL,
+    alpha REAL NOT NULL DEFAULT 0.5,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(execution_id) REFERENCES executions(id) ON DELETE CASCADE,
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE SET NULL,
+    FOREIGN KEY(profile_id) REFERENCES project_profiles(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_localization_runs_project ON localization_runs(project_id);
+
+CREATE TABLE IF NOT EXISTS suspects (
+    id TEXT PRIMARY KEY,
+    localization_run_id TEXT NOT NULL,
+    execution_id TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    score REAL NOT NULL,
+    score_components_json TEXT NOT NULL DEFAULT '{}',
+    file_path TEXT NOT NULL,
+    line_start INTEGER,
+    line_end INTEGER,
+    symbol_id TEXT,
+    symbol_name TEXT,
+    explanation_text TEXT NOT NULL DEFAULT '',
+    confidence TEXT NOT NULL DEFAULT 'low',
+    evidence_links_json TEXT NOT NULL DEFAULT '[]',
+    baseline_scores_json TEXT NOT NULL DEFAULT '{}',
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY(localization_run_id) REFERENCES localization_runs(id) ON DELETE CASCADE,
+    FOREIGN KEY(execution_id) REFERENCES executions(id) ON DELETE CASCADE,
+    FOREIGN KEY(symbol_id) REFERENCES symbols(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_suspects_execution ON suspects(execution_id, rank);
+CREATE INDEX IF NOT EXISTS idx_suspects_run ON suspects(localization_run_id);
 """

@@ -159,10 +159,62 @@ export async function listExecutionEvidence(
   return request(`/api/executions/${encodeURIComponent(id)}/evidence${suffix}`);
 }
 
-export async function listErrors(params: { execution_id?: string; project_id?: string } = {}): Promise<{ items: EvidenceItem[] }> {
+export type Suspect = {
+  id: string;
+  rank: number;
+  score: number;
+  score_components: Record<string, unknown>;
+  file_path: string;
+  line_start: number | null;
+  line_end: number | null;
+  symbol_id: string | null;
+  symbol_name: string | null;
+  explanation_text: string;
+  confidence: string;
+  evidence_links: string[];
+  baseline_scores: Record<string, unknown>;
+  payload: Record<string, unknown>;
+  snippet?: { file_path: string; start_line: number; end_line: number; lines: Array<{ line: number; text: string }> } | { error: string } | null;
+};
+
+export type Correlation = {
+  id: string;
+  execution_id: string;
+  evidence_id: string | null;
+  kind: string;
+  confidence: number;
+  summary: string;
+  source_file_id: string | null;
+  symbol_id: string | null;
+  surface_id: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+};
+
+export type Localization = {
+  execution_id: string;
+  run: { id?: string; status: string; alpha: number; profile_id?: string | null; created_at?: string; config?: Record<string, unknown>; summary?: Record<string, unknown> };
+  suspects: Suspect[];
+  correlations: Correlation[];
+};
+
+export async function listErrors(params: { execution_id?: string; project_id?: string; include_correlation?: boolean } = {}): Promise<{ items: Array<EvidenceItem & { correlations?: Correlation[] }> }> {
   const query = new URLSearchParams();
   if (params.execution_id) query.set("execution_id", params.execution_id);
   if (params.project_id) query.set("project_id", params.project_id);
+  if (params.include_correlation) query.set("include_correlation", "true");
   const suffix = query.toString() ? `?${query.toString()}` : "";
   return request(`/api/errors${suffix}`);
+}
+
+export async function getLocalization(executionId: string): Promise<{ localization: Localization }> {
+  return request(`/api/executions/${encodeURIComponent(executionId)}/localization`);
+}
+
+export async function computeLocalization(executionId: string): Promise<{ localization: Localization }> {
+  return request(`/api/executions/${encodeURIComponent(executionId)}/localization?force=true`, { method: "POST", body: "{}" });
+}
+
+export async function listCorrelations(executionId: string): Promise<{ items: Correlation[] }> {
+  return request(`/api/executions/${encodeURIComponent(executionId)}/correlations`);
 }

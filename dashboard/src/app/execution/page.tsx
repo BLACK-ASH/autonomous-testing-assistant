@@ -195,6 +195,7 @@ function ExecutionContent() {
               <div><span className="text-slate-500">ID:</span> <span className="font-mono">{active.id}</span></div>
               <div><span className="text-slate-500">Status:</span> <span className="font-semibold uppercase">{active.status}</span></div>
               <div><span className="text-slate-500">Started:</span> {active.started_at} <span className="text-slate-500">Finished:</span> {active.finished_at || "—"}</div>
+              <div className="mt-2 text-xs"><a className="underline" href={`/localization?execution=${encodeURIComponent(active.id)}`}>Open fault localization</a> · <a className="underline" href={`/errors?execution=${encodeURIComponent(active.id)}`}>Open correlated errors</a></div>
               <div><span className="text-slate-500">Original project unchanged:</span> {String(summary.original_project_unchanged ?? "—")}</div>
               {results.length ? (
                 <table className="w-full text-xs mt-2">
