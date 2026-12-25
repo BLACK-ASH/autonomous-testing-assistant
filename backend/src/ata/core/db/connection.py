@@ -41,7 +41,7 @@ def migrate(conn: sqlite3.Connection) -> int:
             conn.execute(
                 "INSERT OR REPLACE INTO schema_migrations(version, name, applied_at) "
                 "VALUES (?, ?, datetime('now'))",
-                (SCHEMA_VERSION, "phase3_correlation_localization"),
+                (SCHEMA_VERSION, "phase4_history_reports"),
             )
             current = SCHEMA_VERSION
         conn.commit()

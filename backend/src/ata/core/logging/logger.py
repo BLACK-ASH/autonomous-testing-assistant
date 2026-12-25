@@ -34,16 +34,6 @@ _SHARED_FIELDS = (
 _CONFIGURED = False
 
 
-def _redact_processor(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, Any]:
-    redacted = redact_event_dict(event_dict)
-    # Defense-in-depth for formatted exception/stack fields.
-    for key in ("exception", "stack", "stack_trace", "error"):
-        val = redacted.get(key)
-        if isinstance(val, str):
-            redacted[key] = redact_text(val)
-    return redacted
-
-
 def configure_logging(
     *,
     log_dir: Path,
@@ -51,8 +41,19 @@ def configure_logging(
     max_bytes: int = 5_000_000,
     backup_count: int = 5,
     stream: Any = None,
+    extra_redaction_keys: tuple[str, ...] = (),
 ) -> None:
     """Configure stdlib logging + structlog."""
+    extras = tuple(extra_redaction_keys)
+
+    def redact_processor(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+        redacted = redact_event_dict(event_dict, extras)
+        # Defense-in-depth for formatted exception/stack fields.
+        for key in ("exception", "stack", "stack_trace", "error"):
+            val = redacted.get(key)
+            if isinstance(val, str):
+                redacted[key] = redact_text(val, extras)
+        return redacted
     global _CONFIGURED
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "app.jsonl"
@@ -87,7 +88,7 @@ def configure_logging(
             structlog.processors.TimeStamper(fmt="iso", utc=True, key="timestamp"),
             structlog.processors.StackInfoRenderer(),
             structlog.processors.format_exc_info,
-            _redact_processor,
+            redact_processor,
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(level_no),
