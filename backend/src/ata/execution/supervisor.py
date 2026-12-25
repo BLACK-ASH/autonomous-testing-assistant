@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import resource
 import shlex
 import signal
 import socket
@@ -22,6 +23,23 @@ import httpx
 from ata.core.logging.redaction import redact_event_dict, redact_multiline
 
 MAX_EVENT_BYTES = 65_536
+
+# Defense-in-depth caps inherited by every process spawned inside bwrap.
+RESOURCE_LIMITS = {
+    "RLIMIT_CPU": (600, 600),
+    "RLIMIT_FSIZE": (256 * 1024 * 1024, 256 * 1024 * 1024),
+    "RLIMIT_NOFILE": (4096, 4096),
+    "RLIMIT_NPROC": (512, 512),
+}
+
+
+def apply_resource_limits() -> None:
+    """Cap CPU/file/FD/process usage for the whole sandbox process tree."""
+    for name, soft_hard in RESOURCE_LIMITS.items():
+        try:
+            resource.setrlimit(getattr(resource, name), soft_hard)
+        except (ValueError, OSError):
+            pass
 
 
 def _now() -> str:
@@ -319,6 +337,7 @@ def run_job(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    apply_resource_limits()
     job_file = os.environ.get("ATA_JOB_FILE")
     if not job_file:
         print(json.dumps({"error": "ATA_JOB_FILE missing"}))

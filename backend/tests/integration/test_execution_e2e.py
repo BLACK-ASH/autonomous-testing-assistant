@@ -69,5 +69,9 @@ def test_seeded_failure_correlates_browser_api_backend_evidence(isolation_ok: bo
         assert any(e["source"] == "browser" and e["kind"] == "page_error" for e in ev)
         assert any(e["source"] == "api" and e["kind"] == "http_exchange" and e["severity"] == "ERROR" for e in ev)
         assert any(e["source"] == "backend" and "seeded backend failure" in e["message"] for e in ev)
-        assert "supersecret123" not in client.get(f"/api/executions/{eid}/evidence").text
-        assert "seeded browser failure [REDACTED" not in client.get(f"/api/executions/{eid}/evidence").text or "supersecret123" not in client.get(f"/api/executions/{eid}/evidence").text
+        evidence_text = client.get(f"/api/executions/{eid}/evidence").text
+        assert "supersecret123" not in evidence_text
+        assert "[REDACTED]" in evidence_text
+        run_dir = tmp_path / "data" / "runs" / eid
+        assert not (run_dir / "workspace").exists(), "temporary workspace copy should be cleaned up"
+        assert (run_dir / "artifacts" / "events.jsonl").is_file()

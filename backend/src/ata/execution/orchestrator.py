@@ -21,7 +21,7 @@ from ata.core.logging.logger import get_logger
 from ata.core.logging.redaction import redact_event_dict
 from ata.execution.evidence import EvidenceStore
 from ata.execution.isolation import IsolationBlocked, build_bwrap_argv, verify_isolation
-from ata.execution.workspace import hash_tree, prepare_workspace
+from ata.execution.workspace import cleanup_workspace, hash_tree, prepare_workspace
 
 TERMINAL = {"passed", "failed", "cancelled", "blocked", "timeout"}
 
@@ -322,7 +322,11 @@ class ExecutionOrchestrator:
             self._set_status(rec, "failed", summary={"error": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc()[-2000:]})
             self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": "failed", "error": type(e).__name__})
         finally:
-            # keep workspace for evidence/debug by default; only remove temp probe dir if any
+            if workspace_dir is not None:
+                try:
+                    cleanup_workspace(workspace_dir, self.runs_dir)
+                except Exception as e:  # noqa: BLE001
+                    self._log.warning("workspace cleanup failed", execution_id=rec.id, error=str(e))
             with self._lock:
                 self._active.pop(rec.id, None)
             self._semaphore.release()
