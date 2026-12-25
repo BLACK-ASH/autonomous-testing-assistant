@@ -67,7 +67,7 @@ def hash_tree(root: Path, *, max_files: int = MAX_WORKSPACE_FILES, max_bytes: in
                 continue
             size = p.stat().st_size
             if size > max_bytes or total + size > max_bytes or len(out) >= max_files:
-                continue
+                raise ValueError("workspace integrity cap exceeded; cannot verify original project unchanged")
             rel = p.relative_to(root).as_posix()
             out[rel] = _sha256(p)
             total += size

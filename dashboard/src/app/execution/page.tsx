@@ -30,6 +30,7 @@ function ExecutionContent() {
   const [evidence, setEvidence] = useState<EvidenceItem[]>([]);
   const [live, setLive] = useState<string[]>([]);
   const [sourceFilter, setSourceFilter] = useState("");
+  const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:18080");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeIdRef = useRef(params.get("execution") || "");
@@ -106,6 +107,7 @@ function ExecutionContent() {
     try {
       const res = await startExecution({
         project_id: projectId,
+        base_url: baseUrl,
         ...(selectedIds.length ? { test_ids: selectedIds } : {}),
       });
       setExecutionId(res.execution.id);
@@ -146,7 +148,7 @@ function ExecutionContent() {
           <select
             className="rounded border border-slate-300 px-3 py-2 min-w-72"
             value={projectId}
-            onChange={(e) => { setProjectId(e.target.value); setExecutionId(""); setExecution(null); }}
+            onChange={(e) => { setProjectId(e.target.value); setSelectedIds([]); setExecutionId(""); setExecution(null); }}
           >
             <option value="">Select a project</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -158,6 +160,15 @@ function ExecutionContent() {
             <option value="">Select an execution</option>
             {executions.map((x) => <option key={x.id} value={x.id}>{x.id} · {x.status}</option>)}
           </select>
+        </label>
+        <label className="text-sm">
+          <div className="mb-1 text-slate-600">Loopback base URL</div>
+          <input
+            className="rounded border border-slate-300 px-3 py-2 w-64 font-mono text-xs"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder="http://127.0.0.1:18080"
+          />
         </label>
         <button disabled={!projectId || busy} onClick={launch} className="rounded bg-slate-900 text-white px-4 py-2 text-sm disabled:opacity-50">
           {busy ? "Working..." : selectedIds.length ? `Launch ${selectedIds.length} selected test${selectedIds.length === 1 ? "" : "s"}` : "Launch recommended tests"}

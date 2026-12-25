@@ -24,6 +24,15 @@ from ata.core.logging.redaction import redact_event_dict, redact_multiline
 
 MAX_EVENT_BYTES = 65_536
 
+_SAFE_ENV_KEYS = {"HOME", "XDG_CONFIG_HOME", "PATH", "PYTHONPATH", "PLAYWRIGHT_BROWSERS_PATH", "TMPDIR", "LANG", "LC_ALL"}
+
+
+def _sandbox_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k in _SAFE_ENV_KEYS or k.startswith("ATA_")}
+    if extra:
+        env.update(extra)
+    return env
+
 # Defense-in-depth caps inherited by every process spawned inside bwrap.
 RESOURCE_LIMITS = {
     "RLIMIT_CPU": (600, 600),
@@ -75,7 +84,10 @@ def _write_result(result: dict[str, Any]) -> None:
 
 
 def _run_cmd(cmd: list[str], *, cwd: str, timeout: int, env: dict[str, str] | None = None) -> dict[str, Any]:
+    env = _sandbox_env(env)
     started = time.monotonic()
+    if env is None:
+        env = {k: v for k, v in os.environ.items() if k.startswith("ATA_")}
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -211,7 +223,7 @@ def _browser_test(test: dict[str, Any]) -> dict[str, Any]:
                 }
             )
     if res["stderr"]:
-        emit({"source": "browser", "kind": "stderr", "severity": "ERROR", "message": res["stderr"][-4000], "test_id": test.get("test_id"), "execution_id": test.get("execution_id")})
+        emit({"source": "browser", "kind": "stderr", "severity": "ERROR", "message": res["stderr"][-4000:], "test_id": test.get("test_id"), "execution_id": test.get("execution_id")})
     return {
         "status": status,
         "exit_code": res["exit_code"],

@@ -18,7 +18,7 @@ from uuid import uuid4
 from ata.core.db import db_session
 from ata.core.logging.broker import LogBroker
 from ata.core.logging.logger import get_logger
-from ata.core.logging.redaction import redact_event_dict
+from ata.core.logging.redaction import redact_event_dict, redact_text
 from ata.execution.evidence import EvidenceStore
 from ata.execution.isolation import IsolationBlocked, build_bwrap_argv, verify_isolation
 from ata.execution.workspace import cleanup_workspace, hash_tree, prepare_workspace
@@ -213,6 +213,7 @@ class ExecutionOrchestrator:
             if not isinstance(evt, dict):
                 continue
             try:
+                evt["execution_id"] = rec.id
                 stored = self.evidence.add(evt, test_id=evt.get("test_id"))
             except Exception as err:  # noqa: BLE001
                 self._log.warning("evidence ingest failed", execution_id=rec.id, error=str(err))
@@ -225,10 +226,14 @@ class ExecutionOrchestrator:
     def _run(self, rec: ExecutionRecord, project_root: str, tests: list[dict[str, Any]], timeout_s: int) -> None:
         acquired = self._semaphore.acquire(timeout=max(1, min(timeout_s, 300)))
         if not acquired:
-            self._set_status(rec, "blocked", summary={"error": "execution concurrency limit reached"})
+            self._set_status(rec, "cancelled" if rec.cancel_requested else "blocked", summary={"error": "execution concurrency limit reached"})
             return
         workspace_dir = None
         try:
+            if rec.cancel_requested:
+                self._set_status(rec, "cancelled", summary={"cancelled": True})
+                self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": "cancelled"})
+                return
             self._set_status(rec, "running")
             self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": "running"})
 
@@ -251,9 +256,10 @@ class ExecutionOrchestrator:
             rec.config_snapshot["workspace"] = {"source_hash": src_hash, "file_count": ws_info["file_count"]}
             self._persist_execution(rec)
 
-            job = {"execution_id": rec.id, "project_root": str(Path(project_root).resolve()), "tests": tests}
+            # Never expose host paths, URL query secrets, or command argv verbatim to target code.
+            job = redact_event_dict({"execution_id": rec.id, "tests": tests})
             job_file = run_dir / "job.json"
-            job_file.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+            job_file.write_text(_json(job), encoding="utf-8")
             events_path = artifacts_dir / "events.jsonl"
             result_path = artifacts_dir / "result.json"
 
@@ -264,18 +270,22 @@ class ExecutionOrchestrator:
                 artifacts=artifacts_dir,
                 job_file=job_file,
             )
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={"PATH": "/usr/bin:/bin"}, start_new_session=True)
             with self._lock:
                 rec.process = proc
 
             deadline = time.monotonic() + max(5, min(int(timeout_s), 600))
             seen = 0
             timed_out = False
+            cancel_at: float | None = None
             while proc.poll() is None:
                 seen = self._ingest_events_file(rec, events_path, seen)
                 if rec.cancel_requested:
+                    if cancel_at is None:
+                        cancel_at = time.monotonic() + 2
+                    sig = signal.SIGKILL if time.monotonic() >= cancel_at else signal.SIGTERM
                     try:
-                        os.killpg(proc.pid, signal.SIGTERM)
+                        os.killpg(proc.pid, sig)
                     except OSError:
                         pass
                 if time.monotonic() > deadline:
@@ -318,8 +328,10 @@ class ExecutionOrchestrator:
             self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": final})
         except Exception as e:  # noqa: BLE001
             import traceback
-            self._log.error("execution failed", execution_id=rec.id, error=str(e), traceback=traceback.format_exc()[-2000:])
-            self._set_status(rec, "failed", summary={"error": f"{type(e).__name__}: {e}", "traceback": traceback.format_exc()[-2000:]})
+
+            tb = redact_text(traceback.format_exc()[-2000:])
+            self._log.error("execution failed", execution_id=rec.id, error=redact_text(str(e)), traceback=tb)
+            self._set_status(rec, "failed", summary={"error": redact_text(f"{type(e).__name__}: {e}"), "traceback": tb})
             self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": "failed", "error": type(e).__name__})
         finally:
             if workspace_dir is not None:

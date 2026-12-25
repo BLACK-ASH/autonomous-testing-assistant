@@ -4,6 +4,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { redactHar } from "../src/browser.js";
+import { redactValue } from "../src/logger.js";
 
 const cwd = process.cwd();
 const browsersPath = join(cwd, "..", "data", "playwright-browsers");
@@ -45,7 +47,7 @@ test("browser_test captures console/page errors and network events with redactio
       artifactsDir: dir,
     },
   });
-  const r = run(["--request-json", req]);
+  const r = run(["--request-json", req], { ATA_ARTIFACTS: dir });
   assert.equal(r.status, 0, r.stderr);
   const lines = (r.stdout || "").trim().split("\n").filter(Boolean);
   assert.equal(lines.length, 1, "stdout must remain protocol JSON only");
@@ -64,4 +66,34 @@ test("browser_test captures console/page errors and network events with redactio
   assert.ok(existsSync(join(dir, "har.har")));
   assert.ok(existsSync(join(dir, "failure.png")));
   assert.ok(existsSync(join(dir, "trace.zip")));
+});
+
+test("redactValue and redactHar scrub name/value secret pairs", () => {
+  const har = {
+    log: {
+      entries: [
+        {
+          request: {
+            url: "http://127.0.0.1:18080/api?api_key=query_secret_xyz",
+            headers: [{ name: "X-Api-Key", value: "header_secret_xyz" }],
+            queryString: [{ name: "api_key", value: "param_secret_xyz" }],
+          },
+        },
+      ],
+    },
+  };
+  const redacted = JSON.stringify(redactValue(undefined, har));
+  assert.ok(!redacted.includes("query_secret_xyz"));
+  assert.ok(!redacted.includes("header_secret_xyz"));
+  assert.ok(!redacted.includes("param_secret_xyz"));
+  assert.ok(redacted.includes("[REDACTED]"));
+
+  const dir = mkdtempSync(join(tmpdir(), "ata-har-"));
+  const harPath = join(dir, "har.har");
+  writeFileSync(harPath, JSON.stringify(har), "utf8");
+  // redactHar is tested via the exported browser module.
+  redactHar(harPath);
+  const content = readFileSync(harPath, "utf8");
+  assert.ok(!content.includes("header_secret_xyz"));
+  assert.ok(!content.includes("param_secret_xyz"));
 });

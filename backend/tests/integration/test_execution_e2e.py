@@ -75,3 +75,9 @@ def test_seeded_failure_correlates_browser_api_backend_evidence(isolation_ok: bo
         run_dir = tmp_path / "data" / "runs" / eid
         assert not (run_dir / "workspace").exists(), "temporary workspace copy should be cleaned up"
         assert (run_dir / "artifacts" / "events.jsonl").is_file()
+
+        har_ev = next(e for e in ev if e["kind"] == "artifact" and (e.get("payload") or {}).get("artifact_key") == "harPath")
+        artifact = client.get(f"/api/executions/{eid}/artifacts/{har_ev['artifact_path']}")
+        assert artifact.status_code == 200, artifact.text
+        assert "supersecret123" not in artifact.text
+        assert client.get(f"/api/executions/{eid}/artifacts/artifacts/../../outside").status_code in {400, 404}

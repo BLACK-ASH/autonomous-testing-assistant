@@ -27,6 +27,7 @@ def test_verify_isolation_probes_real_sandbox(tmp_path: Path) -> None:
     assert probe.details["writable_artifacts"] is True
     assert probe.details["loopback"] is True
     assert probe.details["external_blocked"] is True
+    assert probe.details["clean_env"] is True
 
 
 def test_verify_isolation_fails_closed_without_bwrap(tmp_path: Path) -> None:
@@ -59,6 +60,7 @@ def test_build_bwrap_argv_constrains_binds_and_env(tmp_path: Path) -> None:
     assert "--unshare-all" in argv
     assert "--die-with-parent" in argv
     assert "--new-session" in argv
+    assert "--clearenv" in argv
     assert argv.index("--tmpfs", 0, argv.index("--bind")) < argv.index("--bind")
     assert str(tmp_path / "workspace") in argv
     assert str(tmp_path / "artifacts") in argv

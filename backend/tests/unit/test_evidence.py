@@ -93,6 +93,28 @@ def test_redacts_json_quoted_secret_values() -> None:
     assert '"status":500' in rec["message"] or "status" in rec["message"]
 
 
+def test_redacts_har_name_value_pairs() -> None:
+    har = {
+        "log": {
+            "entries": [
+                {
+                    "request": {
+                        "url": "http://127.0.0.1:18080/api?api_key=query_secret_xyz",
+                        "headers": [{"name": "X-Api-Key", "value": "header_secret_xyz"}],
+                        "queryString": [{"name": "api_key", "value": "param_secret_xyz"}],
+                    }
+                }
+            ]
+        }
+    }
+    rec = normalize_evidence({"source": "browser", "kind": "artifact", "message": "har", "payload": har}, execution_id="exe_1")
+    dumped = json.dumps(rec)
+    assert "query_secret_xyz" not in dumped
+    assert "header_secret_xyz" not in dumped
+    assert "param_secret_xyz" not in dumped
+    assert rec["payload"]["log"]["entries"][0]["request"]["queryString"][0]["value"] == "[REDACTED]"
+
+
 def test_artifact_paths_are_confined_and_text_redacted(tmp_path: Path) -> None:
     store = EvidenceStore(tmp_path / "ata.db", tmp_path / "runs")
     rel = store.save_artifact("exe_1", "logs/backend.txt", "password=supersecret\nok\n")

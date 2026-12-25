@@ -73,7 +73,7 @@ export type Recommendation = {
   name: string;
   target: Record<string, unknown>;
   rationale: string;
-  priority: string;
+  priority: number;
   surface_ids: string[];
   test_case_ids: string[];
   source: string;
@@ -133,6 +133,8 @@ export async function startExecution(body: {
   project_id: string;
   test_ids?: string[];
   inline_tests?: InlineTest[];
+  base_url?: string;
+  server?: Record<string, unknown>;
   timeout_s?: number;
 }): Promise<{ execution: Execution }> {
   return request("/api/executions", { method: "POST", body: JSON.stringify(body) });

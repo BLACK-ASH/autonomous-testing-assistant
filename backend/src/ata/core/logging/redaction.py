@@ -135,7 +135,14 @@ def redact_value(key: str | None, value: Any, _seen: set[int] | None = None) -> 
         if oid in seen:
             return "<circular>"
         seen.add(oid)
-        return {str(k): redact_value(str(k), v, seen) for k, v in value.items()}
+        # HAR-style entries store a key name in a sibling "name" field; treat the
+        # paired "value" as keyed by that name so secrets cannot pass through.
+        name = value.get("name") or value.get("key")
+        name_is_secret = isinstance(name, str) and is_secret_key(name)
+        return {
+            str(k): REDACTED if (name_is_secret and str(k) == "value") else redact_value(str(k), v, seen)
+            for k, v in value.items()
+        }
     if isinstance(value, (list, tuple, set)):
         seen = _seen or set()
         oid = id(value)

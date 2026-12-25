@@ -5,7 +5,7 @@
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { chromium, type BrowserContext } from "playwright";
 import { redactValue } from "./logger.js";
 
 export type BrowserTestPayload = {
@@ -41,7 +41,8 @@ export async function runBrowserTest(payload: BrowserTestPayload): Promise<Recor
     throw new Error("invalid executionId or testId");
   }
   const dir = String(payload.artifactsDir || "");
-  if (!dir || !dir.startsWith("/tmp/ata-artifacts") && !dir.startsWith("/tmp/")) {
+  const allowedRoot = process.env["ATA_ARTIFACTS"] || "/tmp/ata-artifacts";
+  if (!dir || (dir !== allowedRoot && !dir.startsWith(allowedRoot + "/"))) {
     throw new Error("artifactsDir must be inside an approved sandbox artifact directory");
   }
   mkdirSync(dir, { recursive: true });
@@ -65,11 +66,12 @@ export async function runBrowserTest(payload: BrowserTestPayload): Promise<Recor
   }
 
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  let context: BrowserContext | undefined;
   let consoleErrors = 0;
   let pageErrors = 0;
   let networkEvents = 0;
   try {
-    const context = await browser.newContext({
+    context = await browser.newContext({
       recordHar: { path: harPath, mode: "full" },
       viewport: { width: 1280, height: 720 },
     });
@@ -128,7 +130,6 @@ export async function runBrowserTest(payload: BrowserTestPayload): Promise<Recor
     }
     await context.tracing.stop({ path: tracePath });
     await context.close();
-    redactHar(harPath);
     return {
       status: failed ? "failed" : "passed",
       consoleErrors,
@@ -140,6 +141,9 @@ export async function runBrowserTest(payload: BrowserTestPayload): Promise<Recor
       tracePath: existsSync(tracePath) ? tracePath : undefined,
     };
   } finally {
+    if (context) await context.close().catch(() => {});
+    // Always scrub HAR before returning, including on goto timeout or browser errors.
+    redactHar(harPath);
     await browser.close();
   }
 }

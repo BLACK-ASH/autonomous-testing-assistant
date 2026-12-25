@@ -138,3 +138,67 @@ def test_sandbox_blocks_writes_outside_workspace(tmp_path: Path) -> None:
         ev = client.get(f"/api/executions/{eid}/evidence").json()["items"]
         assert any(e["source"] == "project_test" and "Read-only file system" in e["message"] for e in ev)
         assert not (Path(__file__).resolve().parents[2] / "src" / "PWNED").exists()
+
+
+@pytest.mark.skipif(not ISOLATION_OK, reason="bwrap isolation unavailable")
+def test_sandbox_does_not_inherit_host_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ATA_SYNTHETIC_SECRET_CANARY", "LEAKME123")
+    with _client(tmp_path) as client:
+        project = client.post("/api/projects", json={"root_path": str(FIXTURE), "name": "env-hygiene"}).json()["project"]
+        assert client.post(f"/api/projects/{project['id']}/analyze").status_code == 200
+        cmd = ["/opt/ata/venv/bin/python", "-c", "import os; print('CANARY=' + os.environ.get('ATA_SYNTHETIC_SECRET_CANARY','MISSING'))"]
+        r = client.post(
+            "/api/executions",
+            json={
+                "project_id": project["id"],
+                "inline_tests": [{"id": "env", "kind": "project_test", "command": cmd}],
+            },
+        )
+        assert r.status_code == 200, r.text
+        eid = r.json()["execution"]["id"]
+        execution = _wait_terminal(client, eid)
+        assert execution["status"] == "passed", execution
+        ev = client.get(f"/api/executions/{eid}/evidence").json()["items"]
+        assert any("CANARY=MISSING" in e["message"] for e in ev)
+        assert not any("LEAKME123" in str(e) for e in ev)
+
+
+@pytest.mark.skipif(not ISOLATION_OK, reason="bwrap isolation unavailable")
+def test_recommended_tests_launch_with_executable_targets(tmp_path: Path) -> None:
+    mern = Path(__file__).resolve().parents[1] / "fixtures" / "mern_app"
+    with _client(tmp_path) as client:
+        project = client.post("/api/projects", json={"root_path": str(mern), "name": "rec-launch"}).json()["project"]
+        assert client.post(f"/api/projects/{project['id']}/analyze").status_code == 200
+        recs = client.get(f"/api/projects/{project['id']}/recommendations").json()["items"]
+        assert any(r["kind"] == "browser_flow" for r in recs)
+        assert any(r["kind"] == "api_probe" for r in recs)
+        assert any(r["kind"] == "project_test" for r in recs)
+        test_ids = [r["test_id"] for r in recs[:4]]
+        test_ids.append(next(r["test_id"] for r in recs if r["kind"] == "project_test"))
+        r = client.post("/api/executions", json={"project_id": project["id"], "test_ids": test_ids, "timeout_s": 20})
+        assert r.status_code == 200, r.text
+        eid = r.json()["execution"]["id"]
+        execution = _wait_terminal(client, eid, timeout=40)
+        assert execution["status"] in {"passed", "failed"}, execution
+        job = (tmp_path / "data" / "runs" / eid / "job.json").read_text()
+        assert "http://127.0.0.1:18080" in job
+        assert '"base_port":18080' in job or '"base_port": 18080' in job
+        assert '"command":["jest"]' in job or '"command": ["jest"]' in job
+        assert str(mern) not in job
+        assert not any(r.get("status") == "blocked" for r in execution["summary"].get("results", []))
+
+
+def test_api_rejects_traversal_test_ids_and_saher_ports(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        project = client.post("/api/projects", json={"root_path": str(FIXTURE), "name": "ids"}).json()["project"]
+        assert client.post(f"/api/projects/{project['id']}/analyze").status_code == 200
+        r = client.post(
+            "/api/executions",
+            json={"project_id": project["id"], "inline_tests": [{"id": "..", "kind": "project_test", "command": ["/opt/ata/venv/bin/python", "-V"]}]},
+        )
+        assert r.status_code in {400, 422}
+        r = client.post(
+            "/api/executions",
+            json={"project_id": project["id"], "inline_tests": [{"id": "port", "kind": "api_probe", "base_port": 3000, "target": {"path": "/"}}]},
+        )
+        assert r.status_code == 400

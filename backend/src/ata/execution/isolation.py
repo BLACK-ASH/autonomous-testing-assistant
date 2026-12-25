@@ -21,6 +21,7 @@ _PROBE_SCRIPT = f"""
 import json, os, socket
 res = {{}}
 res["userns"] = (open("/proc/self/uid_map").read().strip() != {_HOST_UID_MAP!r} and os.getppid() == 1)
+res["clean_env"] = "ATA_PROBE_CANARY" not in os.environ
 try:
     with open("/usr/__ata_probe_write", "w"):
         pass
@@ -79,6 +80,7 @@ def _bwrap_base(probe: IsolationProbe, *, artifacts: Path | None = None, job_fil
         "--unshare-all",
         "--die-with-parent",
         "--new-session",
+        "--clearenv",
         "--ro-bind", "/usr", "/usr",
         "--ro-bind", "/bin", "/bin",
         "--ro-bind", "/lib", "/lib",
@@ -92,6 +94,8 @@ def _bwrap_base(probe: IsolationProbe, *, artifacts: Path | None = None, job_fil
         "--ro-bind", str(probe.ata_src), "/opt/ata/src",
         "--ro-bind", str(probe.runner_dir), "/opt/ata/runner",
         "--ro-bind", str(probe.browsers_dir), "/opt/ata/browsers",
+        "--setenv", "HOME", "/tmp",
+        "--setenv", "XDG_CONFIG_HOME", "/tmp",
         "--setenv", "PATH", "/opt/ata/venv/bin:/opt/ata/node/bin:/usr/bin:/bin",
         "--setenv", "PYTHONPATH", "/opt/ata/src",
         "--setenv", "PLAYWRIGHT_BROWSERS_PATH", "/opt/ata/browsers",
@@ -176,11 +180,15 @@ def verify_isolation(
     probe_argv = _bwrap_base(probe, artifacts=artifacts) + [
         "--", "/opt/ata/venv/bin/python", "-c", _PROBE_SCRIPT
     ]
-    env = {k: v for k, v in os.environ.items() if k.startswith("ATA_") and not any(
-        s in k.lower() for s in ("secret", "token", "password", "key")
-    )}
     try:
-        completed = subprocess.run(probe_argv, capture_output=True, text=True, timeout=20, env=env, check=False)
+        completed = subprocess.run(
+            probe_argv,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env={"ATA_PROBE_CANARY": "LEAKME"},
+            check=False,
+        )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise IsolationBlocked(f"bwrap isolation probe failed: {e}") from e
     if completed.returncode != 0:

@@ -32,7 +32,10 @@ function redactValue(key: string | undefined, value: unknown, seen = new WeakSet
     if (seen.has(value)) return "[circular]";
     seen.add(value);
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = redactValue(k, v, seen);
+    const obj = value as Record<string, unknown>;
+    const name = obj["name"] ?? obj["key"];
+    const nameIsSecret = typeof name === "string" && SECRET_KEY_RE.test(name);
+    for (const [k, v] of Object.entries(obj)) out[k] = nameIsSecret && k === "value" ? REDACTED : redactValue(k, v, seen);
     return out;
   }
   return value;

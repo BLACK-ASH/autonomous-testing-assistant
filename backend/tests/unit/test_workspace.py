@@ -51,3 +51,13 @@ def test_cleanup_workspace_removes_only_target(tmp_path: Path) -> None:
     (target / "a.txt").write_text("a")
     cleanup_workspace(target, runs)
     assert not target.exists()
+
+
+def test_hash_tree_fails_closed_on_caps(tmp_path: Path) -> None:
+    import pytest
+
+    (tmp_path / "big.bin").write_bytes(b"x" * 128)
+    with pytest.raises(ValueError, match="exceed"):
+        hash_tree(tmp_path, max_bytes=64)
+    with pytest.raises(ValueError, match="exceed"):
+        hash_tree(tmp_path, max_files=0)

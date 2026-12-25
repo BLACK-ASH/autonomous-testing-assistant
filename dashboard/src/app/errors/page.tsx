@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
-import { listErrors, type EvidenceItem } from "@/lib/api";
+import { API_BASE, listErrors, type EvidenceItem } from "@/lib/api";
 
 function ErrorExplorerContent() {
   const params = useSearchParams();
@@ -84,7 +84,19 @@ function ErrorExplorerContent() {
               <div><span className="text-slate-500">Source / kind / severity:</span> {selected.source} / {selected.kind} / {selected.severity}</div>
               <div><span className="text-slate-500">Test ID:</span> <span className="font-mono">{selected.test_id || "—"}</span></div>
               <div><span className="text-slate-500">Location:</span> <span className="font-mono">{selected.file || "—"}{selected.line ? `:${selected.line}` : ""}</span></div>
-              {selected.artifact_path ? <div><span className="text-slate-500">Artifact:</span> <span className="font-mono">{selected.artifact_path}</span></div> : null}
+              {selected.artifact_path ? (
+                <div>
+                  <span className="text-slate-500">Artifact:</span>{" "}
+                  <a
+                    className="font-mono underline"
+                    target="_blank"
+                    rel="noreferrer"
+                    href={`${API_BASE}/api/executions/${encodeURIComponent(selected.execution_id)}/artifacts/${selected.artifact_path}`}
+                  >
+                    {selected.artifact_path}
+                  </a>
+                </div>
+              ) : null}
               <div>
                 <div className="text-slate-500 mb-1">Message</div>
                 <pre className="rounded bg-slate-50 p-3 text-xs whitespace-pre-wrap overflow-auto max-h-56">{selected.message}</pre>
