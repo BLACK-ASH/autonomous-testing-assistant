@@ -326,6 +326,11 @@ class ExecutionOrchestrator:
                 final = "failed"
             self._set_status(rec, final, summary=summary)
             self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": final})
+            try:
+                from ata.localization.service import LocalizationService
+                LocalizationService(self.db_path).compute_for_execution(rec.id, force=True)
+            except Exception as loc_err:  # noqa: BLE001
+                self._log.warning("localization compute failed", execution_id=rec.id, error=str(loc_err))
         except Exception as e:  # noqa: BLE001
             import traceback
 
