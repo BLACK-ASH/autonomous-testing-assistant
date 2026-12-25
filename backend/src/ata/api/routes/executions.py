@@ -12,12 +12,14 @@ from ata.execution.recommendations import recommend_tests
 from ata.localization.service import LocalizationService, read_source_snippet
 from ata.projects.repository import ProjectRepository
 
+from ..redaction import redact_response
+
 router = APIRouter(prefix="/api/executions", tags=["executions"])
 
 _SAFE_ID = r"^[A-Za-z0-9_:-]+(\.[A-Za-z0-9_:-]+)*$"
 _SAFE_ABS = {"/opt/ata/venv/bin/python", "/opt/ata/node/bin/node"}
 _DEFAULT_BASE_URL = "http://127.0.0.1:18080"
-_TEXT_ARTIFACT_SUFFIXES = {".har", ".json", ".jsonl", ".log", ".txt", ".xml"}
+_BINARY_ARTIFACT_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".zip"}
 
 
 class InlineTest(BaseModel):
@@ -43,7 +45,7 @@ class ExecutionStart(BaseModel):
     inline_tests: list[InlineTest] = Field(default_factory=list, max_length=20)
     base_url: str | None = Field(default=None, max_length=200)
     server: dict[str, Any] | None = None
-    timeout_s: int = Field(default=120, ge=5, le=600)
+    timeout_s: int | None = Field(default=None, ge=5, le=1800)
 
 
 def _orch(request: Request):
@@ -198,7 +200,7 @@ def _recommended_tests(
 
 @router.get("")
 async def list_executions(request: Request, project_id: str | None = None, limit: int = 100) -> dict[str, Any]:
-    return {"items": _orch(request).list(project_id=project_id, limit=limit)}
+    return redact_response({"items": _orch(request).list(project_id=project_id, limit=limit)}, request)
 
 
 @router.post("")
@@ -212,6 +214,15 @@ async def start_execution(body: ExecutionStart, request: Request) -> dict[str, A
         raise HTTPException(status_code=400, detail="Project must be analyzed before execution")
     from ata.api.routes.projects import _public_analysis
 
+    settings = request.app.state.settings
+    if len(body.inline_tests) > settings.max_inline_tests:
+        raise HTTPException(status_code=400, detail="too many inline tests for configured runner limit")
+    timeout_s = body.timeout_s if body.timeout_s is not None else settings.default_execution_timeout_s
+    if timeout_s > settings.max_execution_timeout_s:
+        raise HTTPException(status_code=400, detail="timeout_s exceeds configured runner limit")
+    for it in body.inline_tests:
+        if it.timeout_s > min(settings.max_test_timeout_s, settings.max_execution_timeout_s):
+            raise HTTPException(status_code=400, detail="inline test timeout_s exceeds configured runner limit")
     blocked_ports = _blocked_ports(request)
     _check_server(body.server, blocked_ports)
     base_url, port = _check_base_url(body.base_url or _DEFAULT_BASE_URL, blocked_ports)
@@ -238,15 +249,15 @@ async def start_execution(body: ExecutionStart, request: Request) -> dict[str, A
             port=port,
             server=body.server,
             blocked_ports=blocked_ports,
-            timeout_s=body.timeout_s,
+            timeout_s=timeout_s,
         )
     if not tests:
         raise HTTPException(status_code=400, detail="No executable tests selected")
     try:
-        execution = _orch(request).start(project_id=body.project_id, tests=tests, trigger="manual", timeout_s=body.timeout_s)
+        execution = _orch(request).start(project_id=body.project_id, tests=tests, trigger="manual", timeout_s=timeout_s)
     except KeyError as e:
         raise HTTPException(status_code=404, detail="Project not found") from e
-    return {"execution": execution}
+    return redact_response({"execution": execution}, request)
 
 
 @router.get("/{execution_id}")
@@ -254,7 +265,7 @@ async def get_execution(execution_id: str, request: Request) -> dict[str, Any]:
     execution = _orch(request).get(execution_id)
     if execution is None:
         raise HTTPException(status_code=404, detail="Execution not found")
-    return {"execution": execution}
+    return redact_response({"execution": execution}, request)
 
 
 @router.post("/{execution_id}/cancel")
@@ -262,7 +273,7 @@ async def cancel_execution(execution_id: str, request: Request) -> dict[str, Any
     execution = _orch(request).cancel(execution_id)
     if execution is None:
         raise HTTPException(status_code=404, detail="Execution not found")
-    return {"execution": execution}
+    return redact_response({"execution": execution}, request)
 
 
 @router.get("/{execution_id}/evidence")
@@ -270,7 +281,7 @@ async def list_evidence(execution_id: str, request: Request, source: str | None 
     if _orch(request).get(execution_id) is None:
         raise HTTPException(status_code=404, detail="Execution not found")
     items = _orch(request).evidence.list_for_execution(execution_id, source=source, severity=severity, limit=limit)
-    return {"items": items}
+    return redact_response({"items": items}, request)
 
 
 @router.get("/{execution_id}/errors")
@@ -283,7 +294,7 @@ async def list_execution_errors(execution_id: str, request: Request, limit: int 
         corr = LocalizationService(orch.db_path).list_correlations_for_evidence(execution_id)
         for item in items:
             item["correlations"] = corr.get(item["id"], [])
-    return {"items": items}
+    return redact_response({"items": items}, request)
 
 
 @router.post("/{execution_id}/localization")
@@ -296,7 +307,7 @@ async def compute_localization(execution_id: str, request: Request, force: bool 
         result = svc.compute_for_execution(execution_id, force=force)
     except KeyError as e:
         raise HTTPException(status_code=404, detail="Execution not found") from e
-    return {"localization": _with_snippets(result, request)}
+    return redact_response({"localization": _with_snippets(result, request)}, request)
 
 
 @router.get("/{execution_id}/localization")
@@ -309,7 +320,7 @@ async def get_localization(execution_id: str, request: Request) -> dict[str, Any
     result = svc.get_for_execution(execution_id)
     if result is None:
         result = svc.compute_for_execution(execution_id, force=False)
-    return {"localization": _with_snippets(result, request)}
+    return redact_response({"localization": _with_snippets(result, request)}, request)
 
 
 @router.get("/{execution_id}/correlations")
@@ -318,7 +329,7 @@ async def get_correlations(execution_id: str, request: Request) -> dict[str, Any
     if orch.get(execution_id) is None:
         raise HTTPException(status_code=404, detail="Execution not found")
     result = LocalizationService(orch.db_path).get_for_execution(execution_id)
-    return {"items": (result or {}).get("correlations", [])}
+    return redact_response({"items": (result or {}).get("correlations", [])}, request)
 
 
 @router.get("/{execution_id}/artifacts/{artifact_path:path}")
@@ -329,7 +340,11 @@ async def get_artifact(execution_id: str, artifact_path: str, request: Request) 
     resolved = orch.evidence.resolve_artifact(execution_id, artifact_path)
     if resolved is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    if resolved.suffix.lower() in _TEXT_ARTIFACT_SUFFIXES:
-        return Response(content=redact_multiline(resolved.read_text(encoding="utf-8", errors="replace")), media_type="text/plain; charset=utf-8")
-    media_type = "image/png" if resolved.suffix.lower() == ".png" else "application/zip" if resolved.suffix.lower() == ".zip" else "application/octet-stream"
+    if resolved.is_symlink() or resolved.stat().st_size > 2_000_000:
+        raise HTTPException(status_code=400, detail="Artifact is unavailable or too large")
+    suffix = resolved.suffix.lower()
+    extras = tuple(getattr(request.app.state.settings, "redaction_extra_keys", ()))
+    if suffix not in _BINARY_ARTIFACT_SUFFIXES:
+        return Response(content=redact_multiline(resolved.read_text(encoding="utf-8", errors="replace"), extras), media_type="text/plain; charset=utf-8")
+    media_type = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif", "zip": "application/zip"}[suffix.lstrip(".")]
     return Response(content=resolved.read_bytes(), media_type=media_type)

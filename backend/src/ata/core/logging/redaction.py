@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -117,18 +118,40 @@ def _redact_string(value: str) -> str:
     return out
 
 
-def is_secret_key(key: str) -> bool:
+@lru_cache(maxsize=32)
+def _extra_kv_re(extra_keys: tuple[str, ...]) -> re.Pattern[str] | None:
+    if not extra_keys:
+        return None
+    alts = "|".join(re.escape(k) for k in sorted(extra_keys))
+    return re.compile(
+        rf"(?i)\b({alts})\b(\\?[\"']?\s*[:=]\s*\\?[\"']?)([^\s,;\"'\\}}]+)"
+    )
+
+
+def is_secret_key(key: str, extra_keys: tuple[str, ...] | list[str] | None = None) -> bool:
     k = key.lower()
-    return bool(SECRET_KEY_RE.search(k)) or k in _SENSITIVE_HEADER_KEYS
+    if bool(SECRET_KEY_RE.search(k)) or k in _SENSITIVE_HEADER_KEYS:
+        return True
+    return bool(extra_keys) and any(e in k for e in extra_keys)
 
 
-def redact_value(key: str | None, value: Any, _seen: set[int] | None = None) -> Any:
-    if key and is_secret_key(key):
+def redact_value(
+    key: str | None,
+    value: Any,
+    _seen: set[int] | None = None,
+    extra_keys: tuple[str, ...] | list[str] | None = None,
+) -> Any:
+    extras = tuple(extra_keys or ())
+    if key and is_secret_key(key, extras):
         return REDACTED
     if isinstance(value, str):
-        return _redact_string(value)
+        out = _redact_string(value)
+        pattern = _extra_kv_re(extras)
+        if pattern is not None:
+            out = pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out)
+        return out
     if isinstance(value, (bytes, bytearray)):
-        return REDACTED if (key and is_secret_key(key)) else f"<bytes:{len(value)}>"
+        return REDACTED if (key and is_secret_key(key, extras)) else f"<bytes:{len(value)}>"
     if isinstance(value, dict):
         seen = _seen or set()
         oid = id(value)
@@ -138,9 +161,11 @@ def redact_value(key: str | None, value: Any, _seen: set[int] | None = None) -> 
         # HAR-style entries store a key name in a sibling "name" field; treat the
         # paired "value" as keyed by that name so secrets cannot pass through.
         name = value.get("name") or value.get("key")
-        name_is_secret = isinstance(name, str) and is_secret_key(name)
+        name_is_secret = isinstance(name, str) and is_secret_key(name, extras)
         return {
-            str(k): REDACTED if (name_is_secret and str(k) == "value") else redact_value(str(k), v, seen)
+            str(k): REDACTED
+            if (name_is_secret and str(k) == "value")
+            else redact_value(str(k), v, seen, extras)
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple, set)):
@@ -149,7 +174,7 @@ def redact_value(key: str | None, value: Any, _seen: set[int] | None = None) -> 
         if oid in seen:
             return "<circular>"
         seen.add(oid)
-        redacted = [redact_value(None, v, seen) for v in value]
+        redacted = [redact_value(None, v, seen, extras) for v in value]
         if isinstance(value, tuple):
             return tuple(redacted)
         if isinstance(value, set):
@@ -166,16 +191,22 @@ def traceback_format_exception(exc: BaseException) -> list[str]:
     return traceback.format_exception(type(exc), exc, exc.__traceback__)
 
 
-def redact_event_dict(event: dict[str, Any]) -> dict[str, Any]:
+def redact_event_dict(
+    event: dict[str, Any],
+    extra_keys: tuple[str, ...] | list[str] | None = None,
+) -> dict[str, Any]:
     """Return a new dict with secret values redacted."""
-    return {str(k): redact_value(str(k), v, set()) for k, v in event.items()}
+    extras = tuple(extra_keys or ())
+    return {str(k): redact_value(str(k), v, set(), extras) for k, v in event.items()}
 
 
-def redact_text(text: str) -> str:
+def redact_text(text: str, extra_keys: tuple[str, ...] | list[str] | None = None) -> str:
     """Redact a plain text blob (stack traces, exception strings)."""
-    return _redact_string(text)
+    out = _redact_string(text)
+    pattern = _extra_kv_re(tuple(extra_keys or ()))
+    return pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out) if pattern else out
 
 
-def redact_multiline(text: str) -> str:
+def redact_multiline(text: str, extra_keys: tuple[str, ...] | list[str] | None = None) -> str:
     """Redact line by line so multi-line logs are not mistaken for one query string."""
-    return "\n".join(redact_text(line) for line in text.splitlines())
+    return "\n".join(redact_text(line, extra_keys) for line in text.splitlines())

@@ -218,3 +218,138 @@ export async function computeLocalization(executionId: string): Promise<{ locali
 export async function listCorrelations(executionId: string): Promise<{ items: Correlation[] }> {
   return request(`/api/executions/${encodeURIComponent(executionId)}/correlations`);
 }
+
+export type HistoryItem = {
+  id: string;
+  project_id: string;
+  status: string;
+  trigger: string;
+  started_at: string;
+  finished_at: string | null;
+  tests_total: number | null;
+  tests_passed: number | null;
+  tests_failed: number | null;
+  source_hash: string | null;
+};
+
+export type HistoryResponse = {
+  items: HistoryItem[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type RegressionClassification = {
+  test_id: string;
+  classification: "new_fail" | "fixed" | "persistent" | "flaky_candidate";
+  baseline_status: string | null;
+  target_status: string | null;
+  flips: number;
+  sample_size: number;
+  history: Array<{ execution_id: string; status: string }>;
+};
+
+export type RegressionResponse = {
+  target: HistoryItem;
+  baseline: HistoryItem | null;
+  window: HistoryItem[];
+  window_size: number;
+  definitions: Record<string, string>;
+  classifications: RegressionClassification[];
+  counts: Record<string, number>;
+  unchanged: number;
+  incomplete_executions: string[];
+  incomplete_tests: string[];
+  evidence_complete: boolean;
+  deterministic: boolean;
+};
+
+export type ExecutionDetail = Execution & {
+  results: Array<Record<string, unknown>>;
+  evidence_count: number;
+  correlations_count: number;
+  localization: Record<string, unknown> | null;
+  reports: Array<Record<string, unknown>>;
+};
+
+export type PublicSettings = {
+  api_host: string;
+  api_port: number;
+  dashboard_port: number;
+  blocked_ports: number[];
+  log_level: string;
+  log_max_bytes: number;
+  log_backup_count: number;
+  redaction_extra_keys: string[];
+  retention_enabled: boolean;
+  retention_days: number;
+  retention_max_runs: number;
+  max_concurrent_executions: number;
+  default_execution_timeout_s: number;
+  max_execution_timeout_s: number;
+  max_inline_tests: number;
+  max_test_timeout_s: number;
+  max_export_bytes: number;
+  security: {
+    loopback_only: boolean;
+    saher_ports_blocked: number[];
+    builtin_redaction_always_on: boolean;
+    environment_only_fields: string[];
+  };
+};
+
+export type ReportRecord = {
+  id: string;
+  format: "json" | "html" | "csv";
+  size_bytes: number;
+  sha256: string;
+  created_at: string;
+  download_url: string;
+  media_type: string;
+  metadata: Record<string, unknown>;
+};
+
+export async function listHistory(params: {
+  project_id?: string;
+  status?: string;
+  trigger?: string;
+  since?: string;
+  until?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<HistoryResponse> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return request(`/api/history${suffix}`);
+}
+
+export async function getRegression(targetId: string, params: { base_id?: string; window?: number } = {}): Promise<RegressionResponse> {
+  const query = new URLSearchParams({ target_id: targetId });
+  if (params.base_id) query.set("base_id", params.base_id);
+  if (params.window) query.set("window", String(params.window));
+  return request(`/api/history/regression?${query.toString()}`);
+}
+
+export async function getExecutionDetail(id: string): Promise<{ execution: ExecutionDetail }> {
+  return request(`/api/history/${encodeURIComponent(id)}`);
+}
+
+export async function getSettings(): Promise<PublicSettings> {
+  return request("/api/settings");
+}
+
+export async function updateSettings(patch: Partial<PublicSettings>): Promise<{ settings: PublicSettings }> {
+  return request("/api/settings", { method: "PUT", body: JSON.stringify(patch) });
+}
+
+export async function listReports(executionId?: string): Promise<{ reports: ReportRecord[] }> {
+  return request(executionId ? `/api/reports?execution_id=${encodeURIComponent(executionId)}` : "/api/reports");
+}
+
+export async function createReports(executionId: string, formats: Array<"json" | "html" | "csv">): Promise<{ reports: ReportRecord[] }> {
+  return request("/api/reports", { method: "POST", body: JSON.stringify({ execution_id: executionId, formats }) });
+}

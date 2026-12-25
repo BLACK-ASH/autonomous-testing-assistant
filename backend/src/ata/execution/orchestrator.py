@@ -71,9 +71,17 @@ class ExecutionOrchestrator:
         self.evidence = EvidenceStore(self.db_path, self.runs_dir)
         self._lock = threading.Lock()
         self._active: dict[str, ExecutionRecord] = {}
-        self._semaphore = threading.Semaphore(2)
+        self._max_concurrent = max(1, min(8, int(getattr(settings, "max_concurrent_executions", 2))))
+        self._max_timeout_s = max(30, int(getattr(settings, "max_execution_timeout_s", 600)))
+        self._semaphore = threading.Semaphore(self._max_concurrent)
         self._log = get_logger("execution")
         self._loop: asyncio.AbstractEventLoop | None = None
+
+    def apply_settings(self, settings: Any) -> None:
+        self.settings = settings
+        self._max_concurrent = max(1, min(8, int(getattr(settings, "max_concurrent_executions", 2))))
+        self._max_timeout_s = max(30, int(getattr(settings, "max_execution_timeout_s", 600)))
+        self._semaphore = threading.Semaphore(self._max_concurrent)
 
     def set_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
@@ -151,8 +159,10 @@ class ExecutionOrchestrator:
             row = conn.execute("SELECT * FROM executions WHERE id=?", (execution_id,)).fetchone()
         return self._row(row) if row else None
 
-    def start(self, *, project_id: str, tests: list[dict[str, Any]], trigger: str = "manual", timeout_s: int = 120) -> dict[str, Any]:
+    def start(self, *, project_id: str, tests: list[dict[str, Any]], trigger: str = "manual", timeout_s: int | None = None) -> dict[str, Any]:
         project_root = self._project_root(project_id)  # raises KeyError if missing
+        timeout_s = max(5, int(timeout_s if timeout_s is not None else getattr(self.settings, "default_execution_timeout_s", 120)))
+        timeout_s = min(timeout_s, self._max_timeout_s)
         execution_id = f"exe_{uuid4().hex[:16]}"
         started = _now()
         rec = ExecutionRecord(
@@ -274,7 +284,7 @@ class ExecutionOrchestrator:
             with self._lock:
                 rec.process = proc
 
-            deadline = time.monotonic() + max(5, min(int(timeout_s), 600))
+            deadline = time.monotonic() + max(5, min(int(timeout_s), self._max_timeout_s))
             seen = 0
             timed_out = False
             cancel_at: float | None = None

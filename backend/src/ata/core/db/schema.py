@@ -5,7 +5,7 @@ Stores metadata/indexes; artifacts live on FS. No secret values stored.
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys=ON;
@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS executions (
     summary_json TEXT NOT NULL DEFAULT '{}',
     FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE SET NULL
 );
+CREATE INDEX IF NOT EXISTS idx_executions_started ON executions(started_at);
+CREATE INDEX IF NOT EXISTS idx_executions_project_started ON executions(project_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_executions_status ON executions(status);
 CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL,
@@ -217,4 +220,21 @@ CREATE TABLE IF NOT EXISTS suspects (
 );
 CREATE INDEX IF NOT EXISTS idx_suspects_execution ON suspects(execution_id, rank);
 CREATE INDEX IF NOT EXISTS idx_suspects_run ON suspects(localization_run_id);
+
+CREATE TABLE IF NOT EXISTS reports (
+    id TEXT PRIMARY KEY,
+    execution_id TEXT NOT NULL,
+    project_id TEXT,
+    kind TEXT NOT NULL DEFAULT 'evidence_bundle',
+    format TEXT NOT NULL,
+    path TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY(execution_id) REFERENCES executions(id) ON DELETE CASCADE,
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reports_execution ON reports(execution_id);
+CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at);
 """
