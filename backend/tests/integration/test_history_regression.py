@@ -171,6 +171,7 @@ def test_normalize_outcome_maps_statuses():
 
 def test_history_and_regression_api(seeded_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ATA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ATA_RETENTION_DAYS", "3650")
     with TestClient(create_app()) as client:
         hist = client.get("/api/history", params={"project_id": "proj_a", "limit": 2})
         assert hist.status_code == 200

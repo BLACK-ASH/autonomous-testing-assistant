@@ -20,6 +20,7 @@ from .routes import (
     history_router,
     logs_router,
     projects_router,
+    reports_router,
     settings_router,
 )
 
@@ -38,6 +39,11 @@ async def lifespan(app: FastAPI):
     # Ensure DB exists/migrated.
     with db_session(settings.db_path):
         pass
+    from ata.core.retention import apply_retention
+    try:
+        apply_retention(settings)
+    except Exception as e:  # noqa: BLE001 - retention must never block startup
+        get_logger("retention").warning("retention cleanup skipped", error=str(e))
     app.state.settings = settings
     app.state.log_broker = LogBroker()
     from ata.execution.orchestrator import ExecutionOrchestrator
@@ -72,4 +78,5 @@ def create_app() -> FastAPI:
     app.include_router(errors_router)
     app.include_router(settings_router)
     app.include_router(history_router)
+    app.include_router(reports_router)
     return app

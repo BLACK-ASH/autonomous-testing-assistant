@@ -4,6 +4,7 @@ from .health import router as health_router
 from .history import router as history_router
 from .logs import router as logs_router
 from .projects import router as projects_router
+from .reports import router as reports_router
 from .settings import router as settings_router
 
-__all__ = ["errors_router", "executions_router", "health_router", "history_router", "logs_router", "projects_router", "settings_router"]
+__all__ = ["errors_router", "executions_router", "health_router", "history_router", "logs_router", "projects_router", "reports_router", "settings_router"]
