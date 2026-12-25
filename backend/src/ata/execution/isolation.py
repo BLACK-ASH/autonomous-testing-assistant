@@ -92,7 +92,6 @@ def _bwrap_base(probe: IsolationProbe, *, artifacts: Path | None = None, job_fil
         "--ro-bind", str(probe.ata_src), "/opt/ata/src",
         "--ro-bind", str(probe.runner_dir), "/opt/ata/runner",
         "--ro-bind", str(probe.browsers_dir), "/opt/ata/browsers",
-        "--chdir", "/tmp",
         "--setenv", "PATH", "/opt/ata/venv/bin:/opt/ata/node/bin:/usr/bin:/bin",
         "--setenv", "PYTHONPATH", "/opt/ata/src",
         "--setenv", "PLAYWRIGHT_BROWSERS_PATH", "/opt/ata/browsers",
@@ -123,6 +122,8 @@ def build_bwrap_argv(
     """Build an argv-only bwrap command with loopback-only networking and no source bind."""
     args = _bwrap_base(probe, artifacts=artifacts, job_file=job_file, workspace=workspace)
     args += ["--chdir", "/tmp/ata-workspace"]
+    args += ["--setenv", "ATA_NODE_BIN", "/opt/ata/node/bin/node"]
+    args += ["--setenv", "ATA_RUNNER_DIR", "/opt/ata/runner"]
     for key, value in (env or {}).items():
         if key.startswith("ATA_SANDBOX_") and key.replace("_", "").isalnum():
             args += ["--setenv", key, str(value)]

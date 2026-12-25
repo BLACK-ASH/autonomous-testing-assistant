@@ -55,6 +55,15 @@ def _truncate(text: str, limit: int) -> str:
 
 def normalize_evidence(event: dict[str, Any], *, execution_id: str, test_id: str | None = None) -> dict[str, Any]:
     """Validate, normalize, and redact an evidence record before persistence/streaming."""
+    event = dict(event)
+    if not event.get("execution_id") and event.get("executionId"):
+        event["execution_id"] = event["executionId"]
+    if not event.get("test_id") and event.get("testId"):
+        event["test_id"] = event["testId"]
+    if not event.get("stack_trace") and isinstance(event.get("payload"), dict):
+        stack_from_payload = event["payload"].get("stack_trace")
+        if isinstance(stack_from_payload, str):
+            event["stack_trace"] = stack_from_payload
     source = str(event.get("source", "system"))
     kind = str(event.get("kind", "log"))
     if source not in SOURCES:
@@ -106,7 +115,7 @@ class EvidenceStore:
         self.runs_dir.mkdir(parents=True, exist_ok=True)
 
     def add(self, event: dict[str, Any], *, test_id: str | None = None) -> dict[str, Any]:
-        rec = normalize_evidence(event, execution_id=str(event["execution_id"]), test_id=test_id)
+        rec = normalize_evidence(event, execution_id=str(event.get("execution_id") or event.get("executionId") or ""), test_id=test_id)
         rows = (
             rec["id"],
             rec["execution_id"],

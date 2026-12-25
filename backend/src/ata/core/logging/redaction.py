@@ -22,7 +22,7 @@ _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{
 _BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9\-._~+/]+=*\b", re.IGNORECASE)
 _KV_SECRET_RE = re.compile(
     r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|"
-    r"refresh[_-]?token|id[_-]?token)\b\s*([:=])\s*([^\s,;\"']+)"
+    r"refresh[_-]?token|id[_-]?token)\b(\\?[\"']?\s*[:=]\s*\\?[\"']?)([^\s,;\"'\\}]+)"
 )
 _URL_RE = re.compile(r"[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE)
 _SECRET_QUERY_KEYS = {
@@ -108,7 +108,12 @@ def _redact_string(value: str) -> str:
         out = ("?" + redacted_q) if out.startswith("?") else redacted_q
     out = _BEARER_RE.sub(f"Bearer {REDACTED}", out)
     out = _JWT_RE.sub(REDACTED, out)
-    out = _KV_SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out)
+    # Iterated so nested/adjacent JSON-encoded secrets (e.g. escaped quotes) are all caught.
+    for _ in range(3):
+        new = _KV_SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out)
+        if new == out:
+            break
+        out = new
     return out
 
 

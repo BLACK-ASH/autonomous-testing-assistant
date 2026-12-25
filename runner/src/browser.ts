@@ -32,7 +32,9 @@ function safeString(value: unknown): string {
 }
 
 export async function runBrowserTest(payload: BrowserTestPayload): Promise<Record<string, unknown>> {
-  if (!payload || typeof payload.url !== "string" || !payload.url.startsWith("http://") && !payload.url.startsWith("file://")) {
+  const url = String(payload?.url ?? "");
+  const loopback = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url);
+  if (!payload || !loopback && !url.startsWith("file://")) {
     throw new Error("browser_test requires a loopback http:// or file:// url");
   }
   if (!/^[A-Za-z0-9_.:-]+$/.test(payload.executionId || "") || !/^[A-Za-z0-9_.:-]+$/.test(payload.testId || "")) {

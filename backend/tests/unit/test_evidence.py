@@ -80,6 +80,19 @@ def test_evidence_store_persists_and_filters_without_leaking_secrets(tmp_path: P
     assert len(store.list_errors()) == 1
 
 
+def test_redacts_json_quoted_secret_values() -> None:
+    event = {
+        "source": "api",
+        "kind": "http_exchange",
+        "severity": "ERROR",
+        "message": 'response {"token":"supersecret123","status":500}',
+        "payload": {"response_preview": '{"token":"supersecret123"}', "error": 'token\\":\\"supersecret123\\"'},
+    }
+    rec = normalize_evidence(event, execution_id="exe_1")
+    assert "supersecret123" not in json.dumps(rec)
+    assert '"status":500' in rec["message"] or "status" in rec["message"]
+
+
 def test_artifact_paths_are_confined_and_text_redacted(tmp_path: Path) -> None:
     store = EvidenceStore(tmp_path / "ata.db", tmp_path / "runs")
     rel = store.save_artifact("exe_1", "logs/backend.txt", "password=supersecret\nok\n")
