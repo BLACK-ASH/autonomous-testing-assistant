@@ -11,6 +11,8 @@ from ata.history.service import HistoryError
 from ata.reporting.bundles import FORMATS, ExportError
 from ata.reporting.service import ReportService
 
+from ..redaction import redact_response
+
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
@@ -21,7 +23,7 @@ def _service(request: Request) -> ReportService:
 
 @router.get("")
 async def list_reports(request: Request, execution_id: str | None = Query(default=None, max_length=128)) -> dict[str, Any]:
-    return {"reports": _service(request).list_reports(execution_id)}
+    return redact_response({"reports": _service(request).list_reports(execution_id)}, request)
 
 
 @router.post("")
@@ -44,7 +46,7 @@ async def create_reports(body: dict[str, Any], request: Request) -> dict[str, An
     except ExportError as e:
         status = 413 if "exceeds" in str(e) else 400
         raise HTTPException(status_code=status, detail=str(e)) from e
-    return {"reports": reports}
+    return redact_response({"reports": reports}, request)
 
 
 @router.get("/{report_id}/download")

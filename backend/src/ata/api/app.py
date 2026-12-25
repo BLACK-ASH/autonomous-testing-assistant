@@ -45,7 +45,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:  # noqa: BLE001 - retention must never block startup
         get_logger("retention").warning("retention cleanup skipped", error=str(e))
     app.state.settings = settings
-    app.state.log_broker = LogBroker()
+    app.state.log_broker = LogBroker(extra_redaction_keys=tuple(settings.redaction_extra_keys))
     from ata.execution.orchestrator import ExecutionOrchestrator
     app.state.execution_orchestrator = ExecutionOrchestrator(settings, app.state.log_broker)
     try:

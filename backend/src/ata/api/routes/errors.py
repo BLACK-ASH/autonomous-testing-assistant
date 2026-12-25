@@ -6,6 +6,8 @@ from fastapi import APIRouter, Request
 
 from ata.localization.service import LocalizationService
 
+from ..redaction import redact_response
+
 router = APIRouter(prefix="/api/errors", tags=["errors"])
 
 
@@ -17,4 +19,4 @@ async def list_errors(request: Request, execution_id: str | None = None, project
         corr = LocalizationService(orch.db_path).list_correlations_for_evidence(execution_id)
         for item in items:
             item["correlations"] = corr.get(item["id"], [])
-    return {"items": items}
+    return redact_response({"items": items}, request)

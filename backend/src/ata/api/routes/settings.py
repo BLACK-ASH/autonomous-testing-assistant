@@ -33,6 +33,9 @@ async def update_settings(body: dict[str, Any], request: Request) -> dict[str, A
         extra_redaction_keys=tuple(updated.redaction_extra_keys),
     )
     request.app.state.settings = updated
+    broker = getattr(request.app.state, "log_broker", None)
+    if broker is not None:
+        broker.apply_extra_redaction_keys(tuple(updated.redaction_extra_keys))
     orchestrator = getattr(request.app.state, "execution_orchestrator", None)
     if orchestrator is not None:
         orchestrator.apply_settings(updated)

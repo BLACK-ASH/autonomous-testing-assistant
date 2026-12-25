@@ -8,6 +8,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from ata.history.service import HistoryService
 
+from ..redaction import redact_response
+
 router = APIRouter(prefix="/api/history", tags=["history"])
 
 
@@ -34,10 +36,10 @@ async def list_history(
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
     try:
-        return _service(request).list_executions(
+        return redact_response(_service(request).list_executions(
             project_id=project_id, status=status, trigger=trigger,
             since=since, until=until, q=q, limit=limit, offset=offset,
-        )
+        ), request)
     except Exception as e:
         raise _handle(e) from e
 
@@ -50,7 +52,7 @@ async def regression(
     window: int = Query(default=5, ge=2, le=20),
 ) -> dict[str, Any]:
     try:
-        return _service(request).compare(target_id, base_id=base_id, window=window)
+        return redact_response(_service(request).compare(target_id, base_id=base_id, window=window), request)
     except Exception as e:
         raise _handle(e) from e
 
@@ -58,6 +60,6 @@ async def regression(
 @router.get("/{execution_id}")
 async def execution_detail(request: Request, execution_id: str) -> dict[str, Any]:
     try:
-        return _service(request).get_execution(execution_id)
+        return redact_response(_service(request).get_execution(execution_id), request)
     except Exception as e:
         raise _handle(e) from e
