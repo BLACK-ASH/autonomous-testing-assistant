@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ata.core.db import db_session, migrate
 from ata.core.db.connection import connect
+from ata.core.db.schema import SCHEMA_VERSION
 
 
 def test_migrate_idempotent(tmp_path):
@@ -16,7 +17,7 @@ def test_migrate_idempotent(tmp_path):
     try:
         rows = conn.execute("SELECT version, name FROM schema_migrations").fetchall()
         assert len(rows) == 1
-        assert rows[0]["version"] == 2
+        assert rows[0]["version"] == SCHEMA_VERSION
     finally:
         conn.close()
 

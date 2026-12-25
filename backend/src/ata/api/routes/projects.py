@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ata.analysis.mern import analyze_mern_project
+from ata.execution.recommendations import recommend_tests
 from ata.projects.paths import PathPolicyError, validate_project_root
 from ata.projects.repository import ProjectRepository
 
@@ -131,6 +132,18 @@ async def latest_analysis(project_id: str, request: Request) -> dict[str, Any]:
         "project": _project_payload(project),
         "analysis": _public_analysis(latest),
     }
+
+
+@router.get("/{project_id}/recommendations")
+async def project_recommendations(project_id: str, request: Request) -> dict[str, Any]:
+    """Rule-based recommendations from the latest analysis snapshot."""
+    repo = _repo(request)
+    if repo.get(project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    latest = repo.latest_analysis(project_id)
+    if latest is None:
+        raise HTTPException(status_code=404, detail="No analysis found")
+    return {"profile_id": latest["profile_id"], "items": recommend_tests(_public_analysis(latest))}
 
 
 def _analysis_meta(latest: dict[str, Any] | None) -> dict[str, Any] | None:

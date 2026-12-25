@@ -11,8 +11,7 @@
     "declaration": true,
     "lib": ["ES2022"],
     "noUncheckedIndexedAccess": false,
-    "exactOptionalPropertyTypes": false,
-    "allowImportingTsExtensions": true
+    "exactOptionalPropertyTypes": false
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleRequest, MAX_PAYLOAD_BYTES, validateRequest } from "../src/protocol.ts";
+import { handleRequest, MAX_PAYLOAD_BYTES, validateRequest } from "../src/protocol.js";
 
 test("ping returns pong", () => {
   const res = handleRequest({ id: "1", action: "ping" });

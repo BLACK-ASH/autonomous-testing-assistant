@@ -13,7 +13,7 @@ from ata.core.db import db_session
 from ata.core.logging.broker import LogBroker
 from ata.core.logging.logger import configure_logging, get_logger
 
-from .routes import health_router, logs_router, projects_router
+from .routes import errors_router, executions_router, health_router, logs_router, projects_router
 
 
 @asynccontextmanager
@@ -31,6 +31,12 @@ async def lifespan(app: FastAPI):
         pass
     app.state.settings = settings
     app.state.log_broker = LogBroker()
+    from ata.execution.orchestrator import ExecutionOrchestrator
+    app.state.execution_orchestrator = ExecutionOrchestrator(settings, app.state.log_broker)
+    try:
+        app.state.execution_orchestrator.set_loop(__import__("asyncio").get_running_loop())
+    except RuntimeError:
+        pass
     log = get_logger("api")
     log.info("backend started", api_port=settings.api_port, data_dir=str(settings.data_dir))
     yield
@@ -53,4 +59,6 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(logs_router)
     app.include_router(projects_router)
+    app.include_router(executions_router)
+    app.include_router(errors_router)
     return app

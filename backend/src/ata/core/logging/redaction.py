@@ -22,7 +22,7 @@ _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{
 _BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9\-._~+/]+=*\b", re.IGNORECASE)
 _KV_SECRET_RE = re.compile(
     r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|"
-    r"refresh[_-]?token|id[_-]?token)\b\s*([:=])\s*([^\s,;\"']+)"
+    r"refresh[_-]?token|id[_-]?token)\b(\\?[\"']?\s*[:=]\s*\\?[\"']?)([^\s,;\"'\\}]+)"
 )
 _URL_RE = re.compile(r"[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE)
 _SECRET_QUERY_KEYS = {
@@ -108,7 +108,12 @@ def _redact_string(value: str) -> str:
         out = ("?" + redacted_q) if out.startswith("?") else redacted_q
     out = _BEARER_RE.sub(f"Bearer {REDACTED}", out)
     out = _JWT_RE.sub(REDACTED, out)
-    out = _KV_SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out)
+    # Iterated so nested/adjacent JSON-encoded secrets (e.g. escaped quotes) are all caught.
+    for _ in range(3):
+        new = _KV_SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out)
+        if new == out:
+            break
+        out = new
     return out
 
 
@@ -130,7 +135,14 @@ def redact_value(key: str | None, value: Any, _seen: set[int] | None = None) -> 
         if oid in seen:
             return "<circular>"
         seen.add(oid)
-        return {str(k): redact_value(str(k), v, seen) for k, v in value.items()}
+        # HAR-style entries store a key name in a sibling "name" field; treat the
+        # paired "value" as keyed by that name so secrets cannot pass through.
+        name = value.get("name") or value.get("key")
+        name_is_secret = isinstance(name, str) and is_secret_key(name)
+        return {
+            str(k): REDACTED if (name_is_secret and str(k) == "value") else redact_value(str(k), v, seen)
+            for k, v in value.items()
+        }
     if isinstance(value, (list, tuple, set)):
         seen = _seen or set()
         oid = id(value)
@@ -162,3 +174,8 @@ def redact_event_dict(event: dict[str, Any]) -> dict[str, Any]:
 def redact_text(text: str) -> str:
     """Redact a plain text blob (stack traces, exception strings)."""
     return _redact_string(text)
+
+
+def redact_multiline(text: str) -> str:
+    """Redact line by line so multi-line logs are not mistaken for one query string."""
+    return "\n".join(redact_text(line) for line in text.splitlines())
