@@ -104,14 +104,15 @@ def _tables_md(aggregated: dict[str, Any], manifest: dict[str, Any]) -> str:
         "",
         "## Per-baseline summary (mean ± std across all defect x repeat runs)",
         "",
-        "| Baseline | Suite | Evidence | Detection | Top-1 (symbol) | Top-3 (symbol) | MRR | Evidence % | Wall time (s) | Incomplete |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Baseline | Suite | Evidence | Detection | Reproduction | Top-1 (symbol) | Top-3 (symbol) | MRR | Evidence % | Wall time (s) | Incomplete |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for bid, data in aggregated["per_baseline"].items():
         m = data["metrics"]
         lines.append(
             f"| {bid} | {data['baseline']['test_suite']} | {data['baseline']['evidence_scope']} | "
             f"{m['detected']['mean']:.3f} ± {m['detected']['std']:.3f} | "
+            f"{data['reproduction_rate']:.3f} | "
             f"{m['symbol_top1']['mean']:.3f} ± {m['symbol_top1']['std']:.3f} | "
             f"{m['symbol_top3']['mean']:.3f} ± {m['symbol_top3']['std']:.3f} | "
             f"{m['mrr']['mean']:.3f} ± {m['mrr']['std']:.3f} | "
@@ -157,7 +158,7 @@ def _research_inputs_md(aggregated: dict[str, Any], manifest: dict[str, Any]) ->
         "",
         "## Metrics",
         "",
-        "Detection/reproduction, workflow/surface coverage, Top-1/Top-3/Top-5 accuracy, MRR, Precision@k/Recall@k at file and symbol granularity, evidence completeness checklist %, execution time, peak child RSS, artifact size, and clean-base regression verification.",
+        "Detection rate, reproduction rate (defects failing across all repeats / detected defects), workflow/surface coverage, Top-1/Top-3/Top-5 accuracy, MRR, Precision@k/Recall@k at file and symbol granularity, evidence completeness checklist %, execution time, peak child RSS, artifact size, and clean-base regression verification. Aggregated means exclude incomplete runs; incomplete-run counts are reported separately.",
         "Exact (file, symbol) match against the primary ground-truth location is required for a successful localization; plausible nearby locations are tracked separately.",
         "",
         "## Measured results (no interpretation added)",

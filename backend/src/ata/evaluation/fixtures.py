@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -37,8 +38,8 @@ def load_ground_truth(path: Path = DEFAULT_GROUND_TRUTH) -> dict[str, Any]:
     ids: set[str] = set()
     for d in defects:
         did = d.get("id")
-        if not did or did in ids:
-            raise ValueError(f"duplicate or empty defect id: {did}")
+        if not did or did in ids or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", str(did)):
+            raise ValueError(f"duplicate, empty, or unsafe defect id: {did}")
         ids.add(did)
         patch = d.get("patch") or {}
         target = (base / str(patch.get("path", ""))).resolve()

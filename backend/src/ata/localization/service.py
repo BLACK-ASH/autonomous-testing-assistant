@@ -256,7 +256,7 @@ class LocalizationService:
                 path = _event_path(p)
                 if path and test_http:
                     for he in test_http:
-                        hp = (he.get("payload") or {}).get("path")
+                        hp = _event_path(he.get("payload") or {})
                         if hp and _norm_path(str(hp)) == _norm_path(str(path)):
                             corrs.append({
                                 "id": _id("cor"),
@@ -321,6 +321,7 @@ class LocalizationService:
                     "handler_match": 0.0,
                     "runtime_exception": 0.0,
                     "network_api_link": 0.0,
+                    "browser_network_api_link": 0.0,
                     "console_link": 0.0,
                     "frequency": 0.0,
                     "reasons": [],
@@ -379,6 +380,7 @@ class LocalizationService:
                 a["reasons"].append("HTTP request mapped to route handler")
             elif kind == "browser_to_api_evidence":
                 a["network_api_link"] = max(a["network_api_link"], _safe_float(conf))
+                a["browser_network_api_link"] = max(a["browser_network_api_link"], _safe_float(conf))
                 a["reasons"].append("browser error linked to API exchange")
             elif kind == "route_to_handler":
                 # static context only; small weight unless also implicated
@@ -425,6 +427,7 @@ class LocalizationService:
                 "total_failed": total_failed,
                 "evidence_links": sorted(a["evidence_ids"]),
                 "correlation_ids": sorted(a["correlation_ids"]),
+                "browser_network_api_link": a["browser_network_api_link"],
                 "components_raw": {k: _safe_float(a[k]) for k in WEIGHTS},
                 "reasons": list(dict.fromkeys(a["reasons"]))[:8],
             })
@@ -484,7 +487,7 @@ class LocalizationService:
     def _baseline_scores(self, s: dict[str, Any], total_failed: int) -> dict[str, Any]:
         sig = s["components_raw"]
         # B1 browser-only evidence: console + browser-linked network signal only.
-        b1 = _safe_float(0.7 * sig["console_link"] + 0.3 * sig["network_api_link"])
+        b1 = _safe_float(0.7 * sig["console_link"] + 0.3 * s.get("browser_network_api_link", 0.0))
         # B2 stack/runtime only.
         b2 = _safe_float(0.75 * sig["stack_signal"] + 0.25 * sig["runtime_exception"])
         # B3 Ochiai only (normalized later relative to itself in isolation; here absolute ochiai).

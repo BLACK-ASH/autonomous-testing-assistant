@@ -45,6 +45,11 @@ def _canonical_id(prefix: str, target: str) -> str:
     return prefix + re.sub(r"[^a-z0-9]+", "_", target.lower()).strip("_")
 
 
+def _port_seed(value: str) -> int:
+    """Stable port salt independent of PYTHONHASHSEED."""
+    return int.from_bytes(hashlib.sha256(value.encode("utf-8")).digest()[:4], "big")
+
+
 def _safe_port(seed: int) -> int:
     for offset in range(400):
         port = 19100 + ((seed + offset) % 400)
@@ -163,6 +168,8 @@ class ExperimentRunner:
         if not self.defects:
             raise ValueError("no defects selected")
         self.experiment_id = experiment_id or f"exp_{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}_{uuid4().hex[:8]}"
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", self.experiment_id):
+            raise ValueError("experiment_id must be a safe single path component")
         self.output_root = Path(output_dir).resolve()
         self.bundle_dir = self.output_root / self.experiment_id
         self.variant_root = self.output_root / "_variants" / self.experiment_id
@@ -200,6 +207,8 @@ class ExperimentRunner:
             isolation = verify_isolation(settings)
         except IsolationBlocked as exc:
             raise RuntimeError(f"verified isolation unavailable; refusing to run evaluation: {exc}") from exc
+        if self.bundle_dir.exists():
+            raise RuntimeError(f"experiment bundle already exists: {self.bundle_dir}")
         settings.runs_dir.mkdir(parents=True, exist_ok=True)
         self.bundle_dir.mkdir(parents=True, exist_ok=True)
         # One isolated materialized variant per (defect, repeat): repeated runs
@@ -243,7 +252,10 @@ class ExperimentRunner:
                             if prepared["status"] != "ok":
                                 exec_cache[ekey] = prepared
                             else:
-                                exec_cache[ekey] = self._capture_execution(client, defect, prepared["project_id"], prepared["analysis"], suite, repeat)
+                                exec_cache[ekey] = self._capture_execution(
+                                    client, defect, prepared["project_id"], prepared["analysis"],
+                                    suite, repeat, analysis_time_s=prepared["analysis_time_s"],
+                                )
                         cap = exec_cache[ekey]
                         predictions = rank_suspects(bid, cap["localization"], cap["evidence"])
                         metrics = score_run(
@@ -360,10 +372,11 @@ class ExperimentRunner:
         analysis: dict[str, Any],
         suite: str,
         repeat: int,
+        *,
+        analysis_time_s: float = 0.0,
     ) -> dict[str, Any]:
         started = time.monotonic()
-        analysis_time = 0.0
-        port = _safe_port((hash(f"{defect['id']}:{suite}:{repeat}:{self.experiment_id}") & 0xFFFF) % 400)
+        port = _safe_port(_port_seed(f"{defect['id']}:{suite}:{repeat}:{self.experiment_id}") % 400)
         tests = build_tests(analysis, suite, port=port)
         e0 = time.monotonic()
         er = client.post("/api/executions", json={
@@ -402,7 +415,7 @@ class ExperimentRunner:
             "localization": localization,
             "executed_tests": executed_tests,
             "wall_time_s": round(time.monotonic() - started, 3),
-            "analysis_time_s": round(analysis_time, 3),
+            "analysis_time_s": round(analysis_time_s, 3),
             "execution_time_s": round(execution_time, 3),
             "localization_time_s": round(localization_time, 3),
             "peak_rss_kb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
@@ -411,6 +424,7 @@ class ExperimentRunner:
 
     def _incomplete(self, reason: str) -> dict[str, Any]:
         return {
+            "experiment_id": self.experiment_id,
             "status": "incomplete",
             "incomplete_reason": reason,
             "project_id": None,

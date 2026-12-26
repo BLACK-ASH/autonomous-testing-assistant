@@ -24,7 +24,13 @@ from ata.evaluation.fixtures import (
 )
 from ata.evaluation.metrics import aggregate_runs, score_run
 from ata.evaluation.results import write_results
-from ata.evaluation.runner import ExperimentRunner, _canonical_id, _safe_port, build_tests
+from ata.evaluation.runner import (
+    ExperimentRunner,
+    _canonical_id,
+    _port_seed,
+    _safe_port,
+    build_tests,
+)
 
 NODE_BIN = "/opt/ata/node/bin/node"
 
@@ -326,8 +332,62 @@ def test_aggregation_and_results_export(tmp_path: Path) -> None:
     assert len(graphs["runs"]) == 8
 
 
+def test_reproduction_rate_and_incomplete_runs_are_excluded_from_means() -> None:
+    gt = load_ground_truth()
+    gt_sub = {**gt, "defects": gt["defects"][:1], "baseline_ids": ["B5"],
+              "baseline_definitions": {"B5": BASELINES["B5"]}}
+
+    def make_run(repeat: int, detected: bool, status: str = "ok") -> dict[str, Any]:
+        return {
+            "status": status, "baseline_id": "B5", "defect_id": "D01", "repeat": repeat,
+            "metrics": {
+                "detected": float(detected), "reproduction": float(detected),
+                "symbol_top1": float(detected), "symbol_top3": float(detected), "mrr": float(detected),
+                "wall_time_s": 10.0, "peak_rss_kb": 1000.0, "artifact_size_bytes": 100.0,
+                "evidence_completeness_pct": 50.0, "regression_verified": 1.0,
+            },
+        }
+
+    complete = [make_run(1, True), make_run(2, True), make_run(3, True)]
+    agg = aggregate_runs(complete, ground_truth=gt_sub)
+    # D01 failed in all 3 repeats -> reproducible; detection rate 1.0.
+    assert agg["per_baseline"]["B5"]["reproduction_rate"] == 1.0
+    assert agg["overall"]["reproduction_rate"] == 1.0
+    assert agg["per_baseline"]["B5"]["metrics"]["symbol_top1"]["mean"] == 1.0
+
+    flaky = [make_run(1, True), make_run(2, False), make_run(3, False)]
+    flaky_agg = aggregate_runs(flaky, ground_truth=gt_sub)
+    assert flaky_agg["per_baseline"]["B5"]["reproduction_rate"] == 0.0
+    assert flaky_agg["per_baseline"]["B5"]["detection_rate"] == 0.3333
+    assert flaky_agg["per_baseline"]["B5"]["metrics"]["symbol_top1"]["mean"] == pytest.approx(1 / 3)
+
+    with_incomplete = [make_run(1, True), make_run(2, True, status="incomplete"), make_run(3, True)]
+    inc_agg = aggregate_runs(with_incomplete, ground_truth=gt_sub)
+    assert inc_agg["per_baseline"]["B5"]["runs"] == 3
+    assert inc_agg["per_baseline"]["B5"]["complete_runs"] == 2
+    assert inc_agg["per_baseline"]["B5"]["incomplete_runs"] == 1
+    assert inc_agg["per_baseline"]["B5"]["metrics"]["wall_time_s"]["mean"] == 10.0
+    assert inc_agg["per_baseline"]["B5"]["metrics"]["mrr"]["mean"] == 1.0
+    assert inc_agg["per_baseline"]["B5"]["repeats"] == 3
+    assert inc_agg["overall"]["incomplete_runs"] == 1
+
+
+def test_coverage_derived_from_analysis() -> None:
+    gt = load_ground_truth()
+    d04 = next(d for d in gt["defects"] if d["id"] == "D04")
+    analysis = {"test_cases": [{"rel_path": "tests/a.test.js"}, {"rel_path": "tests/b.test.js"}],
+                "surfaces": [1, 2, 3, 4]}
+    m = score_run(defect=d04, predictions=[], executed_tests={"proj_a": "passed", "api_x": "passed", "browser_y": "passed"},
+                  expected_failing_tests=d04["expected_failing_tests"], evidence=_evidence(), analysis=analysis)
+    assert m["coverage"]["tests_total_canonical"] == 6
+    assert m["coverage"]["surfaces_discovered"] == 4
+    assert m["coverage"]["workflow_surface_coverage"] == 0.5
+
+
 def test_runner_helpers_never_touch_saher_ports() -> None:
     assert _canonical_id("api_", "GET /api/users/:id") == "api_get_api_users_id"
+    assert _port_seed("a:b") == _port_seed("a:b")
+    assert _port_seed("a:b") != _port_seed("a:c")
     port = _safe_port(7)
     assert 19100 <= port < 19500
     assert port not in SAHER_OCCUPIED_PORTS
@@ -350,6 +410,21 @@ def test_runner_helpers_never_touch_saher_ports() -> None:
     assert informed[0]["server"]["port"] == port
 
 
+def test_runner_rejects_unsafe_experiment_ids_and_existing_bundles(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="experiment_id"):
+        ExperimentRunner(output_dir=tmp_path, experiment_id="../escape")
+    with pytest.raises(ValueError, match="experiment_id"):
+        ExperimentRunner(output_dir=tmp_path, experiment_id="a/b")
+
+    runner = ExperimentRunner(output_dir=tmp_path, repeats=1, defect_ids=["D04"],
+                              baseline_ids=["B0"], experiment_id="fixed_exp")
+    runner.bundle_dir.mkdir(parents=True, exist_ok=True)
+    (runner.bundle_dir / "runs.jsonl").write_text("prior result\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="already exists"):
+        runner.run()
+    assert (runner.bundle_dir / "runs.jsonl").read_text(encoding="utf-8") == "prior result\n"
+
+
 def test_full_b0_b5_single_defect_and_repeat_reproducibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ATA_DATA_DIR", str(tmp_path / "out" / "_state" / "exp_repro_test"))
     runner = ExperimentRunner(
@@ -361,6 +436,7 @@ def test_full_b0_b5_single_defect_and_repeat_reproducibility(tmp_path: Path, mon
     assert len(runs) == 12
     assert all(r["status"] == "ok" for r in runs)
     assert all(r["metrics"]["regression_verified"] for r in runs)
+    assert all(r["metrics"]["analysis_time_s"] > 0 for r in runs)
     assert len({r["variant_digest"] for r in runs}) == 1
     assert result["aggregated"]["per_baseline"]["B5"]["repeats"] == 2
     # B4 runs only source-informed tests, which do not exercise D04's PUT handler.

@@ -23,8 +23,9 @@ Options:
 - `--experiment-id ID` — explicit bundle ID (by default a UTC timestamp plus short random suffix).
 - `--ground-truth PATH` — alternate manifest (must satisfy the same schema and validation rules).
 
-Each invocation creates a fresh bundle at `data/evaluation/<experiment_id>/`. It never
-overwrites or mutates a prior bundle. Individual runs are appended to `runs.jsonl` as
+Each invocation creates a fresh bundle at `data/evaluation/<experiment_id>/`. Reusing an
+existing `--experiment-id` is refused so prior bundles are never overwritten or mutated.
+Individual runs are appended to `runs.jsonl` as
 they complete; if a run is interrupted, its last line remains as an explicit partial
 record, and the final aggregation is written only after all runs finish.
 
@@ -115,7 +116,9 @@ loopback port outside `SAHER_OCCUPIED_PORTS` and the API/dashboard ports.
 
 `score_run()` computes for each run:
 
-- **Detection / reproduction**: 1 iff at least one expected failing test actually failed.
+- **Detection**: 1 iff at least one expected failing test actually failed.
+- **Reproduction rate** (aggregate): defects reproducibly failing across all repeats /
+  detected defects, per `docs/research-evaluation.md`.
 - **Top-1/Top-3/Top-5 symbol and file accuracy**, **Precision@k / Recall@k** at both
   granularities, **plausible Top-k**, **first rank**, **MRR** and **file MRR**.
 - **Workflow/surface coverage** (tests executed out of 16 canonical test IDs,
@@ -128,8 +131,9 @@ loopback port outside `SAHER_OCCUPIED_PORTS` and the API/dashboard ports.
   `original_project_unchanged = true`.
 
 `aggregate_runs()` reports mean, population variance, and standard deviation per
-metric per baseline across all defect × repeat runs, plus per-defect rates and
-incomplete-run counts.
+metric per baseline across complete defect × repeat runs (`status = ok`), plus
+per-defect rates, reproduction rate, and incomplete-run counts. Incomplete runs are
+never averaged in as zero-scored failures.
 
 Match rules (defined in `ground_truth.json`):
 

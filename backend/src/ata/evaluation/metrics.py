@@ -93,13 +93,18 @@ def score_run(
     }
     evidence_completeness = round(100.0 * sum(checklist.values()) / len(checklist), 2)
 
-    canonical_total = 16
+    analysis = analysis or {}
+    surfaces = analysis.get("surfaces") or []
+    canonical_total = len(analysis.get("test_cases") or []) + len(surfaces) if analysis else 16
+    canonical_total = canonical_total or 16
+    exercised_surfaces = sum(1 for tid in executed_tests if tid.startswith(("api_", "browser_")))
+    surface_coverage = min(1.0, exercised_surfaces / len(surfaces)) if surfaces else (len(executed_tests) / canonical_total)
     coverage = {
         "tests_executed": len(executed_tests),
         "tests_total_canonical": canonical_total,
         "test_coverage": round(len(executed_tests) / canonical_total, 4),
-        "surfaces_discovered": len((analysis or {}).get("surfaces") or []),
-        "workflow_surface_coverage": round(len(executed_tests) / canonical_total, 4),
+        "surfaces_discovered": len(surfaces),
+        "workflow_surface_coverage": round(surface_coverage, 4),
     }
 
     return {
@@ -134,31 +139,54 @@ def aggregate_runs(runs: list[dict[str, Any]], *, ground_truth: dict[str, Any]) 
         "wall_time_s", "analysis_time_s", "execution_time_s", "localization_time_s",
         "peak_rss_kb", "artifact_size_bytes",
     ]
+    complete = [r for r in runs if r.get("status") == "ok"]
+
+    def reproduction_rate(subset: list[dict[str, Any]], expected_repeats: int) -> float:
+        """Defects reproducibly failing across all repeats / detected defects."""
+        detected_defects: list[str] = []
+        reproduced = 0
+        for did in ids:
+            dsubset = [r for r in subset if r.get("defect_id") == did]
+            if not dsubset:
+                continue
+            if any(r["metrics"]["detected"] for r in dsubset):
+                detected_defects.append(did)
+                if len(dsubset) >= expected_repeats and all(r["metrics"]["detected"] for r in dsubset):
+                    reproduced += 1
+        return round(reproduced / len(detected_defects), 4) if detected_defects else 0.0
+
     per_baseline: dict[str, dict[str, Any]] = {}
     for bid in baseline_ids:
         subset = [r for r in runs if r.get("baseline_id") == bid]
+        done = [r for r in subset if r.get("status") == "ok"]
+        repeats = max((int(r.get("repeat") or 0) for r in subset), default=0) or (len(subset) // len(ids) if ids else 0)
         repeated: dict[str, dict[str, Any]] = {}
         for m in metrics:
-            vals = [float(r["metrics"].get(m, 0) or 0) for r in subset]
+            vals = [float(r["metrics"].get(m, 0) or 0) for r in done]
             repeated[m] = _mean_std(vals)
         per_defect: dict[str, dict[str, Any]] = {}
         for did in ids:
-            dsubset = [r for r in subset if r.get("defect_id") == did]
+            dsubset = [r for r in done if r.get("defect_id") == did]
+            ddone = [r for r in subset if r.get("defect_id") == did]
             per_defect[did] = {
-                "runs": len(dsubset),
+                "runs": len(ddone),
                 "detection_rate": round(sum(1 for r in dsubset if r["metrics"]["detected"]) / len(dsubset), 4) if dsubset else 0.0,
                 "symbol_top1_rate": round(sum(1 for r in dsubset if r["metrics"]["symbol_top1"]) / len(dsubset), 4) if dsubset else 0.0,
                 "symbol_top3_rate": round(sum(1 for r in dsubset if r["metrics"]["symbol_top3"]) / len(dsubset), 4) if dsubset else 0.0,
                 "mrr": round(sum(r["metrics"]["mrr"] for r in dsubset) / len(dsubset), 4) if dsubset else 0.0,
                 "mean_wall_time_s": round(sum(r["metrics"]["wall_time_s"] for r in dsubset) / len(dsubset), 3) if dsubset else 0.0,
-                "incomplete_runs": sum(1 for r in dsubset if r.get("status") != "ok"),
+                "incomplete_runs": sum(1 for r in ddone if r.get("status") != "ok"),
             }
+        detection_rate = round(sum(1 for r in done if r["metrics"]["detected"]) / len(done), 4) if done else 0.0
         per_baseline[bid] = {
             "baseline": dict(ground_truth["baseline_definitions"][bid]),
             "runs": len(subset),
+            "complete_runs": len(done),
             "defects": len(ids),
-            "repeats": (len(subset) // len(ids)) if ids else 0,
-            "incomplete_runs": sum(1 for r in subset if r.get("status") != "ok"),
+            "repeats": repeats,
+            "detection_rate": detection_rate,
+            "reproduction_rate": reproduction_rate(done, repeats),
+            "incomplete_runs": len(subset) - len(done),
             "metrics": repeated,
             "per_defect": per_defect,
         }
@@ -168,10 +196,15 @@ def aggregate_runs(runs: list[dict[str, Any]], *, ground_truth: dict[str, Any]) 
         "per_baseline": per_baseline,
         "overall": {
             "total_runs": len(runs),
-            "detection_rate": round(sum(1 for r in runs if r["metrics"]["detected"]) / len(runs), 4) if runs else 0.0,
-            "symbol_top1_accuracy": round(sum(1 for r in runs if r["metrics"]["symbol_top1"]) / len(runs), 4) if runs else 0.0,
-            "symbol_top3_accuracy": round(sum(1 for r in runs if r["metrics"]["symbol_top3"]) / len(runs), 4) if runs else 0.0,
-            "mrr": round(sum(r["metrics"]["mrr"] for r in runs) / len(runs), 4) if runs else 0.0,
-            "regression_verification_success_rate": round(sum(1 for r in runs if r["metrics"]["regression_verified"]) / len(runs), 4) if runs else 0.0,
+            "complete_runs": len(complete),
+            "incomplete_runs": len(runs) - len(complete),
+            "detection_rate": round(sum(1 for r in complete if r["metrics"]["detected"]) / len(complete), 4) if complete else 0.0,
+            "reproduction_rate": round(
+                sum(data["reproduction_rate"] for data in per_baseline.values()) / len(per_baseline), 4
+            ) if per_baseline else 0.0,
+            "symbol_top1_accuracy": round(sum(1 for r in complete if r["metrics"]["symbol_top1"]) / len(complete), 4) if complete else 0.0,
+            "symbol_top3_accuracy": round(sum(1 for r in complete if r["metrics"]["symbol_top3"]) / len(complete), 4) if complete else 0.0,
+            "mrr": round(sum(r["metrics"]["mrr"] for r in complete) / len(complete), 4) if complete else 0.0,
+            "regression_verification_success_rate": round(sum(1 for r in complete if r["metrics"]["regression_verified"]) / len(complete), 4) if complete else 0.0,
         },
     }
