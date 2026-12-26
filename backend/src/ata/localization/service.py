@@ -7,6 +7,7 @@ import math
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from ata.core.db import db_session
@@ -53,6 +54,14 @@ def _norm_path(path: str | None) -> str:
     while s.startswith("./"):
         s = s[2:]
     return s
+
+
+def _event_path(payload: dict[str, Any]) -> str | None:
+    for key in ("path", "url_path"):
+        if payload.get(key):
+            return str(payload[key])
+    url = payload.get("url")
+    return urlparse(str(url)).path if url else None
 
 
 def _evidence_refs(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -225,7 +234,7 @@ class LocalizationService:
             # HTTP evidence -> endpoint surface
             if e.get("kind") == "http_exchange":
                 payload = e.get("payload") or {}
-                m = map_http_to_surface(payload.get("method"), payload.get("path") or payload.get("url_path"), snapshot)
+                m = map_http_to_surface(payload.get("method"), _event_path(payload), snapshot)
                 if m.get("status") == "mapped":
                     corrs.append({
                         "id": _id("cor"),
@@ -244,7 +253,7 @@ class LocalizationService:
             if e.get("source") == "browser" and e.get("kind") in {"console_error", "page_error", "network_request", "network_response", "artifact"}:
                 test_http = http_by_test.get(e.get("test_id") or "__none__", [])
                 p = e.get("payload") or {}
-                path = p.get("path") or p.get("url_path")
+                path = _event_path(p)
                 if path and test_http:
                     for he in test_http:
                         hp = (he.get("payload") or {}).get("path")

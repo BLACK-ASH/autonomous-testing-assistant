@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +14,15 @@ def _norm_path(value: str | None) -> str:
     if not value:
         return ""
     s = value.replace("\\", "/").strip()
-    # common sandbox prefix
-    for prefix in ("/tmp/ata-workspace/", "file://"):
-        s = s.removeprefix(prefix)
+    # browser stack frames carry loopback origins (http://127.0.0.1:PORT/app.js)
+    s = re.sub(r"^https?://[^/]+/", "", s)
+    # common sandbox prefixes (repeat for file:///tmp/ata-workspace/... forms)
+    changed = True
+    while changed:
+        before = s
+        for prefix in ("file://", "/tmp/ata-workspace/"):
+            s = s.removeprefix(prefix)
+        changed = s != before
     while s.startswith("./"):
         s = s[2:]
     # drop obvious workspace absolute prefix remnants
