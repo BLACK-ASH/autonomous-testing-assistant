@@ -1,16 +1,20 @@
-# Autonomous Testing Assistant — Planning Pack
+# Autonomous Testing Assistant — Documentation
 
-Status: **Planning only (no implementation)**. Awaiting approval.
+Phase 0–5 are implemented. `docs/evaluation.md` documents the Phase 5 seeded-defect
+evaluation harness, baselines, metrics, and reproducible commands; `README.md` covers
+setup, usage, testing, and safety.
 
-Requested save location was `docs/` in the repo, but this session is in Plan mode (writes allowed only under `/home/ashif/.opencode/plan`). Copy these files to `docs/` after approval if desired.
-
-## Documents
+## Architecture and research documents
 
 - `architecture.md` — system architecture, module boundaries, data flow
 - `technical-decisions.md` — stack/dependency decisions and justifications
 - `data-model-and-logging.md` — SQLite entities and structured logging design
 - `analysis-and-inference.md` — source analysis + evidence correlation + fault localization pipeline
 - `testing-and-isolation.md` — test strategy, execution isolation, security
-- `research-evaluation.md` — baselines, metrics, experiment methodology
+- `research-evaluation.md` — baselines, metrics, experiment methodology (planned spec)
+- `evaluation.md` — implemented Phase 5 evaluation setup, fixture/ground truth, baselines, metrics, limitations
 - `roadmap.md` — phased implementation plan with deliverables
-- `risks-and-open-decisions.md` — risks and unresolved decisions (no silent assumptions)
+- `risks-and-open-decisions.md` — risks and unresolved decisions
+
+Where a planning document specifies future work, `README.md` and `evaluation.md` are
+authoritative for implemented capabilities.

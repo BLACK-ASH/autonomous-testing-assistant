@@ -1,13 +1,21 @@
 # Autonomous Testing Assistant (ATA)
 
-Local-first developer assistant for evidence-guided testing and defect localization (Mini Project II). **Phase 0 foundation only** — no project analysis/execution yet.
+Local-first developer assistant for evidence-guided testing and defect localization
+(Mini Project II). Implements Phases 0–5: static MERN/JS/TS analysis, source-informed
+test recommendations, bubblewrap-isolated execution with redacted evidence,
+deterministic evidence/SBFL fault localization, history/regression/reports/settings API
+and dashboard, plus a controlled seeded-defect evaluation harness (B0–B5).
 
-## Approved decisions (Phase 0)
+**Scope boundary:** report-only fault localization and evaluation. There is no
+automatic source-code correction, no external LLM, and no execution against Saher
+ports or connected user projects during evaluation.
+
+## Approved decisions
 - SSE for live log streaming.
 - Static source analysis first; instrumentation = future optional research mode.
-- Evaluation: seeded defects + real MERN defects.
+- Evaluation: seeded defects (implemented in Phase 5); real MERN defects remain future work.
 - Correction suggestions: report-only patch previews (no auto-apply in v1).
-- Attach to already-running apps by default; app startup management opt-in.
+- Attach to already-running apps by default; app startup management opt-in for tests.
 - JS + TS supported from day one.
 - Python stdlib `sqlite3` + small repository layer.
 - Separate Node.js runner package with JSON stdio contract.
@@ -15,11 +23,14 @@ Local-first developer assistant for evidence-guided testing and defect localizat
 - Synthetic test credentials only; never copy/expose connected-project secrets.
 
 ## Repo structure
-- `backend/` — FastAPI (Python), config, structlog, sqlite, SSE logs.
-- `dashboard/` — Next.js + React + TS + Tailwind dashboard shell.
-- `runner/` — Node/TS runner (JSON contract skeleton).
-- `docs/` — planning/architecture/research docs.
-- `data/` — local runtime data (gitignored).
+- `backend/` — FastAPI (Python), config, structlog, sqlite, SSE logs, analysis,
+  execution isolation, evidence/correlation/localization, evaluation package.
+- `dashboard/` — Next.js + React + TS + Tailwind dashboard (14 static pages).
+- `runner/` — Node/TS Playwright browser runner (JSON stdio contract).
+- `docs/` — architecture, research, and evaluation documentation.
+- `scripts/run_evaluation.py` — reproducible B0–B5 seeded-defect experiment runner.
+- `backend/tests/evaluation/` — clean MERN-shaped fixture base and ground-truth manifest.
+- `data/` — local runtime data and generated evaluation bundles (gitignored).
 
 ## Run (local)
 
@@ -42,6 +53,17 @@ NEXT_PUBLIC_API_BASE=http://127.0.0.1:8100 npm run dev -- -p 3100
 ```
 Open `http://127.0.0.1:3100`.
 
+### Seeded-defect evaluation (Phase 5)
+Requires `bwrap`, Node.js on `PATH`, and local Playwright browsers under
+`data/playwright-browsers/`. Generates a fresh bundle in `data/evaluation/<experiment_id>/`.
+
+```bash
+backend/.venv/bin/python scripts/run_evaluation.py --repeats 3 --output data/evaluation
+```
+
+See `docs/evaluation.md` for fixture inventory, ground truth, B0–B5 definitions,
+metrics, result interpretation, and limitations.
+
 ### Dev-only log emit (disabled by default)
 Enable only for local validation:
 ```bash
@@ -56,12 +78,13 @@ The `password` value is redacted in logs/stream. The endpoint returns 404 when d
 ```bash
 cd backend && . .venv/bin/activate && pytest -q
 cd backend && . .venv/bin/activate && ruff check src tests
-cd runner && npm install && npm test && npm run check
+cd runner && npm install && npm test && npm run check && npm run build
 cd dashboard && npm install && npm run build
 ```
 
 ## Safety
-- No secrets/env values logged or stored.
-- Local-first; no external LLM.
+- No secrets/env values logged or stored; redaction is applied before persist, stream, and export.
+- Local-first; no external LLM; evaluation fixtures use synthetic data and loopback-only ephemeral ports.
+- Bubblewrap-isolated disposable workspaces; connected project originals are verified unchanged.
 - Default API bind is loopback (`127.0.0.1`); external bind requires explicit opt-in.
 - Does not disturb Saher ports/apps.
