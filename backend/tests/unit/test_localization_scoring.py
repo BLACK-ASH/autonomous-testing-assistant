@@ -61,3 +61,12 @@ def test_zero_denominator_is_safe(tmp_path: Path) -> None:
 def test_combined_uses_documented_weights() -> None:
     assert abs(sum(WEIGHTS.values()) - 1.0) < 1e-9
     assert WEIGHTS["stack_signal"] > WEIGHTS["frequency"]
+
+
+def test_b1_baseline_score_ignores_non_browser_network_links(tmp_path: Path) -> None:
+    db, execution_id = _seed_db(tmp_path)
+    result = LocalizationService(db).compute_for_execution(execution_id, force=True)
+    top = next(s for s in result["suspects"] if s["symbol_name"] == "getUser")
+    # API http_to_endpoint_handler maps to the handler; B1 must see browser evidence only.
+    assert any(c["kind"] == "http_to_endpoint_handler" for c in result["correlations"])
+    assert top["baseline_scores"]["B1_browser_only"] == 0.0

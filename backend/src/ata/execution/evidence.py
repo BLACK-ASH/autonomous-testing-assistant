@@ -53,6 +53,15 @@ def _truncate(text: str, limit: int) -> str:
     return raw[:limit].decode("utf-8", errors="ignore") + "…[truncated]"
 
 
+_FRAME_LINE_RE = re.compile(r"^\s*(?:at\s+|File\s+\")")
+
+
+def _stack_from_message(message: str) -> str | None:
+    """Recover stack frames embedded in redacted stdout/stderr messages."""
+    lines = [line for line in message.splitlines() if _FRAME_LINE_RE.match(line)]
+    return "\n".join(lines[:50]) or None
+
+
 def normalize_evidence(event: dict[str, Any], *, execution_id: str, test_id: str | None = None) -> dict[str, Any]:
     """Validate, normalize, and redact an evidence record before persistence/streaming."""
     event = dict(event)
@@ -75,7 +84,7 @@ def normalize_evidence(event: dict[str, Any], *, execution_id: str, test_id: str
         severity = "INFO"
     redacted = redact_event_dict(dict(event))
     message = _truncate(str(redacted.get("message", "")), MAX_MESSAGE_BYTES)
-    stack = redacted.get("stack_trace")
+    stack = redacted.get("stack_trace") or _stack_from_message(message)
     stack_text = _truncate(str(stack), MAX_MESSAGE_BYTES) if stack else None
     payload = redacted.get("payload") or {}
     if not isinstance(payload, dict):

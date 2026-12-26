@@ -1,0 +1,278 @@
+{
+  "schema_version": 1,
+  "fixture_id": "mern_seeded_v1",
+  "description": "Controlled, self-contained MERN-shaped fixture with seeded defects and upfront ground-truth match rules. Ground truth is stored outside materialized fixture variants and is never exposed to the intelligence engine.",
+  "base_path": "backend/tests/evaluation/base",
+  "canonical_tests": {
+    "existing": [
+      "proj_tests_users_test_js",
+      "proj_tests_projects_test_js",
+      "proj_tests_client_test_js"
+    ],
+    "source_informed": [
+      "api_GET_api_health",
+      "api_GET_api_users",
+      "api_GET_api_users_id",
+      "api_POST_api_users",
+      "api_PUT_api_users_id",
+      "api_DELETE_api_users_id",
+      "api_GET_api_projects",
+      "api_GET_api_projects_id",
+      "api_POST_api_projects",
+      "api_DELETE_api_projects_id",
+      "browser_root",
+      "browser_users",
+      "browser_projects"
+    ]
+  },
+  "match_rules": {
+    "primary": "Exact (file, symbol) match against the ground-truth defective symbol; file-level match reported separately.",
+    "plausible": "Accepted alternative nearby locations recorded for analysis only; never counted as a successful prediction.",
+    "verification": "A run counts as detected only if at least one expected failing test actually failed; a run counts as localized only if detection succeeded AND a ranked prediction with positive score matched the primary location."
+  },
+  "defects": [
+    {
+      "id": "D01",
+      "name": "wrong_user_condition",
+      "category": "wrong_condition",
+      "severity": "high",
+      "file": "server/routes/users.js",
+      "symbol": "getUser",
+      "summary": "Inverted equality comparison returns the first user instead of 404 for unknown ids.",
+      "patch": {
+        "path": "server/routes/users.js",
+        "old": "function getUser(req, res) {\n  const user = USERS.find((u) => u.id === req.params.id);",
+        "new": "function getUser(req, res) {\n  const user = USERS.find((u) => u.id !== req.params.id);"
+      },
+      "plausible_locations": [
+        {"file": "server/routes/users.js", "symbol": "getUser"},
+        {"file": "server/routes/users.js", "symbol": "mountUserRoutes"}
+      ],
+      "expected_failing_tests": ["proj_tests_users_test_js"]
+    },
+    {
+      "id": "D02",
+      "name": "missing_user_validation",
+      "category": "missing_validation",
+      "severity": "high",
+      "file": "server/routes/users.js",
+      "symbol": "createUser",
+      "summary": "AND instead of OR lets requests with only one required field create a user.",
+      "patch": {
+        "path": "server/routes/users.js",
+        "old": "  if (!body.name || !body.email) return res.json(400, { error: \"name and email required\" });",
+        "new": "  if (!body.name && !body.email) return res.json(400, { error: \"name and email required\" });"
+      },
+      "plausible_locations": [
+        {"file": "server/routes/users.js", "symbol": "createUser"},
+        {"file": "server/routes/users.js", "symbol": "mountUserRoutes"}
+      ],
+      "expected_failing_tests": ["proj_tests_users_test_js"]
+    },
+    {
+      "id": "D03",
+      "name": "bad_project_route_mapping",
+      "category": "bad_route_mapping",
+      "severity": "high",
+      "file": "server/routes/projects.js",
+      "symbol": "mountProjectRoutes",
+      "summary": "The /api/projects/:id GET route is bound to listProjects instead of getProject.",
+      "patch": {
+        "path": "server/routes/projects.js",
+        "old": "  app.get(\"/api/projects/:id\", getProject);",
+        "new": "  app.get(\"/api/projects/:id\", listProjects);"
+      },
+      "plausible_locations": [
+        {"file": "server/routes/projects.js", "symbol": "mountProjectRoutes"},
+        {"file": "server/routes/projects.js", "symbol": "getProject"}
+      ],
+      "expected_failing_tests": ["proj_tests_projects_test_js"]
+    },
+    {
+      "id": "D04",
+      "name": "uncaught_user_exception",
+      "category": "uncaught_exception",
+      "severity": "high",
+      "file": "server/routes/users.js",
+      "symbol": "updateUser",
+      "summary": "Dereferencing an absent optional request field raises an uncaught TypeError.",
+      "patch": {
+        "path": "server/routes/users.js",
+        "old": "  const name = (req.body && req.body.name) || user.name;",
+        "new": "  const name = req.body.nickname.trim() || user.name;"
+      },
+      "plausible_locations": [
+        {"file": "server/routes/users.js", "symbol": "updateUser"},
+        {"file": "server/app.js", "symbol": "dispatch"}
+      ],
+      "expected_failing_tests": ["proj_tests_users_test_js"]
+    },
+    {
+      "id": "D05",
+      "name": "ui_user_render_error",
+      "category": "ui_handler_error",
+      "severity": "high",
+      "file": "public/client-app.js",
+      "symbol": "renderUsers",
+      "summary": "Browser render handler dereferences a missing nested profile object.",
+      "patch": {
+        "path": "public/client-app.js",
+        "old": "  root.textContent = users.map((u) => u.name).join(\", \");",
+        "new": "  root.textContent = users.map((u) => u.profile.name).join(\", \");"
+      },
+      "plausible_locations": [
+        {"file": "public/client-app.js", "symbol": "renderUsers"},
+        {"file": "public/client-app.js", "symbol": "onLoad"}
+      ],
+      "expected_failing_tests": [
+        "proj_tests_client_test_js",
+        "browser_root",
+        "browser_users",
+        "browser_projects"
+      ]
+    },
+    {
+      "id": "D06",
+      "name": "missing_authorization_check",
+      "category": "missing_authorization_check",
+      "severity": "high",
+      "file": "server/routes/projects.js",
+      "symbol": "deleteProject",
+      "summary": "Authorization check requires the wrong header name and never blocks unauthenticated deletes.",
+      "patch": {
+        "path": "server/routes/projects.js",
+        "old": "  if (!req.headers[\"x-api-token\"]) return res.json(403, { error: \"token required\" });",
+        "new": "  if (!req.headers[\"x-legacy-token\"]) return res.json(403, { error: \"token required\" });"
+      },
+      "plausible_locations": [
+        {"file": "server/routes/projects.js", "symbol": "deleteProject"},
+        {"file": "server/routes/projects.js", "symbol": "mountProjectRoutes"}
+      ],
+      "expected_failing_tests": ["proj_tests_projects_test_js"]
+    },
+    {
+      "id": "D07",
+      "name": "missing_project_validation",
+      "category": "missing_validation",
+      "severity": "medium",
+      "file": "server/routes/projects.js",
+      "symbol": "createProject",
+      "summary": "Validation checks the optional status field instead of the required title.",
+      "patch": {
+        "path": "server/routes/projects.js",
+        "old": "  if (!body.title) return res.json(400, { error: \"title required\" });",
+        "new": "  if (!body.status) return res.json(400, { error: \"title required\" });"
+      },
+      "plausible_locations": [
+        {"file": "server/routes/projects.js", "symbol": "createProject"},
+        {"file": "server/routes/projects.js", "symbol": "mountProjectRoutes"}
+      ],
+      "expected_failing_tests": ["proj_tests_projects_test_js"]
+    },
+    {
+      "id": "D08",
+      "name": "ui_project_render_error",
+      "category": "ui_handler_error",
+      "severity": "high",
+      "file": "public/client-app.js",
+      "symbol": "renderProjects",
+      "summary": "Browser render handler dereferences a missing nested owner object.",
+      "patch": {
+        "path": "public/client-app.js",
+        "old": "  root.textContent = projects.map((p) => p.title).join(\", \");",
+        "new": "  root.textContent = projects.map((p) => p.owner.title).join(\", \");"
+      },
+      "plausible_locations": [
+        {"file": "public/client-app.js", "symbol": "renderProjects"},
+        {"file": "public/client-app.js", "symbol": "onLoad"}
+      ],
+      "expected_failing_tests": [
+        "proj_tests_client_test_js",
+        "browser_root",
+        "browser_users",
+        "browser_projects"
+      ]
+    },
+    {
+      "id": "D09",
+      "name": "wrong_delete_status",
+      "category": "wrong_condition",
+      "severity": "medium",
+      "file": "server/routes/users.js",
+      "symbol": "deleteUser",
+      "summary": "Successful delete returns HTTP 400 instead of 200.",
+      "patch": {
+        "path": "server/routes/users.js",
+        "old": "  USERS.splice(index, 1);\n  return res.json(200, { deleted: req.params.id });",
+        "new": "  USERS.splice(index, 1);\n  return res.json(400, { deleted: req.params.id });"
+      },
+      "plausible_locations": [
+        {"file": "server/routes/users.js", "symbol": "deleteUser"},
+        {"file": "server/routes/users.js", "symbol": "mountUserRoutes"}
+      ],
+      "expected_failing_tests": ["proj_tests_users_test_js"]
+    },
+    {
+      "id": "D10",
+      "name": "inverted_project_filter",
+      "category": "wrong_condition",
+      "severity": "medium",
+      "file": "server/routes/projects.js",
+      "symbol": "listProjects",
+      "summary": "Status query filter inverted to exclude rather than select matching projects.",
+      "patch": {
+        "path": "server/routes/projects.js",
+        "old": "  const items = status ? PROJECTS.filter((p) => p.status === status) : PROJECTS;",
+        "new": "  const items = status ? PROJECTS.filter((p) => p.status !== status) : PROJECTS;"
+      },
+      "plausible_locations": [
+        {"file": "server/routes/projects.js", "symbol": "listProjects"},
+        {"file": "server/routes/projects.js", "symbol": "mountProjectRoutes"}
+      ],
+      "expected_failing_tests": ["proj_tests_projects_test_js"]
+    },
+    {
+      "id": "D11",
+      "name": "uncaught_malformed_json",
+      "category": "uncaught_exception",
+      "severity": "high",
+      "file": "server/app.js",
+      "symbol": "dispatch",
+      "summary": "Removed JSON parse error handling causes an uncaught SyntaxError on malformed request bodies.",
+      "patch": {
+        "path": "server/app.js",
+        "old": "      try {\n        parsed = JSON.parse(body);\n      } catch (err) {\n        return send(res, 400, { error: \"invalid json\" });\n      }",
+        "new": "      parsed = JSON.parse(body);"
+      },
+      "plausible_locations": [
+        {"file": "server/app.js", "symbol": "dispatch"},
+        {"file": "server/app.js", "symbol": "send"}
+      ],
+      "expected_failing_tests": ["proj_tests_users_test_js"]
+    },
+    {
+      "id": "D12",
+      "name": "ui_boot_error",
+      "category": "ui_handler_error",
+      "severity": "high",
+      "file": "public/client-app.js",
+      "symbol": "boot",
+      "summary": "Boot function calls an undefined setupFilters() helper, failing on initial page load.",
+      "patch": {
+        "path": "public/client-app.js",
+        "old": "function boot() {\n  window.addEventListener(\"load\", onLoad);\n}",
+        "new": "function boot() {\n  window.addEventListener(\"load\", onLoad);\n  setupFilters();\n}"
+      },
+      "plausible_locations": [
+        {"file": "public/client-app.js", "symbol": "boot"},
+        {"file": "public/client-app.js", "symbol": "onLoad"}
+      ],
+      "expected_failing_tests": [
+        "proj_tests_client_test_js",
+        "browser_root",
+        "browser_users",
+        "browser_projects"
+      ]
+    }
+  ]
+}

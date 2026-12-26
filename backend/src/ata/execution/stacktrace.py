@@ -7,13 +7,13 @@ from typing import Any
 
 from ata.core.logging.redaction import redact_multiline
 
-# "    at getUser (/workspace/server/routes/users.js:42:15)"
+# "    at getUser (/workspace/server/routes/users.js:42:15)" or browser "http://127.0.0.1:PORT/app.js:3:9"
 _CHROME_NAMED_RE = re.compile(
-    r"^\s*at\s+(?P<func>[^\s(]+)\s+\((?P<file>[^():]+):(?P<line>\d+)(?::(?P<col>\d+))?\)\s*$"
+    r"^\s*at\s+(?P<func>[^\s(]+(?:\s+\[as\s+[^\]]+\])?)\s+\((?P<file>.+?):(?P<line>\d+)(?::(?P<col>\d+))?\)\s*$"
 )
 # "    at async /workspace/server/app.js:18:5" or "    at /app/index.js:3:9"
 _CHROME_FILE_RE = re.compile(
-    r"^\s*at\s+(?:(?P<func>async|new\s+\w+)\s+)?(?P<file>[^():]+):(?P<line>\d+)(?::(?P<col>\d+))?\s*$"
+    r"^\s*at\s+(?:(?P<func>async|new\s+\w+)\s+)?(?P<file>.+?):(?P<line>\d+)(?::(?P<col>\d+))?\s*$"
 )
 # '  File "/workspace/server/handler.py", line 77, in handle'
 _PYTHON_RE = re.compile(
