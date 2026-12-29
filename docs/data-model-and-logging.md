@@ -99,7 +99,7 @@ All IDs text (ULID). Timestamps ISO-8601 UTC. JSON columns for structured payloa
 - Normalize into Evidence + log events with `component=playwright`, same IDs.
 
 ### Live streaming
-- Backend tails/in-memory-publishes log events to SSE endpoint `/api/logs/stream` (filters: severity/component/project/execution/correlation/test).
+- Backend tails/in-memory-publishes log events to SSE endpoint `/api/logs/stream` (filters: `severity`, `component`, `project_id`, `execution_id`, `correlation_id`, `test_id`; all optional, exact-match, combined with AND; invalid or unknown values return HTTP 400).
 - Dashboard Live System Logs page subscribes; supports pause/search/filter/export.
 
 ### Separation & safety
