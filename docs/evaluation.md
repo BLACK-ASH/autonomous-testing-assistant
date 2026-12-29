@@ -37,7 +37,7 @@ record, and the final aggregation is written only after all runs finish.
 | `runs.jsonl` | One record per (defect, baseline, repeat): status, execution ID, tests, evidence-derived predictions, metrics, timings |
 | `aggregated.json` | Per-baseline mean/variance/std across repeats, per-defect rates, overall rates |
 | `results.csv` | Individual-run table (all metrics and configuration) |
-| `baseline_summary.csv` | Aggregated per-baseline mean/variance/std |
+| `baseline_summary.csv` | Aggregated per-baseline mean/variance/std plus cross-repeat `reproduction_rate` |
 | `defect_breakdown.csv` | Per-baseline, per-defect detection/Top-1/Top-3/MRR/time/incomplete rates |
 | `tables.md` | Human-readable results tables |
 | `research_inputs.md` | Methodology, setup, measured values, limitations, threats to validity |

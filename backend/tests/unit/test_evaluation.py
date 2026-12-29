@@ -322,7 +322,10 @@ def test_aggregation_and_results_export(tmp_path: Path) -> None:
     assert len(rows) == 8
     assert {"baseline_id", "defect_id", "mrr", "symbol_top1", "wall_time_s", "variant_digest"} <= set(rows[0])
     with (out / "baseline_summary.csv").open(encoding="utf-8", newline="") as fh:
-        assert len(list(csv.DictReader(fh))) == 2
+        summary = list(csv.DictReader(fh))
+    assert len(summary) == 2
+    assert all(float(row["reproduction_rate"]) == agg["per_baseline"][row["baseline_id"]]["reproduction_rate"]
+               for row in summary)
     with (out / "defect_breakdown.csv").open(encoding="utf-8", newline="") as fh:
         assert len(list(csv.DictReader(fh))) == 4
     assert [json.loads(line) for line in (out / "runs.jsonl").read_text(encoding="utf-8").splitlines()] == runs

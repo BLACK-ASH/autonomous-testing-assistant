@@ -76,6 +76,7 @@ def _summary_rows(aggregated: dict[str, Any]) -> list[dict[str, Any]]:
             "defects": data["defects"],
             "repeats": data["repeats"],
             "incomplete_runs": data["incomplete_runs"],
+            "reproduction_rate": data["reproduction_rate"],
         }
         for k in _SUMMARY_KEYS:
             row[f"{k}_mean"] = data["metrics"][k]["mean"]
