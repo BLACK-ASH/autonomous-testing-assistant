@@ -186,7 +186,7 @@ class ProjectRepository:
     def latest_analysis(self, project_id: str) -> dict[str, Any] | None:
         with db_session(self.db_path) as conn:
             profile = conn.execute(
-                "SELECT * FROM project_profiles WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+                "SELECT * FROM project_profiles WHERE project_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (project_id,),
             ).fetchone()
             if not profile:
