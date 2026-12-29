@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/Shell";
+import { API_BASE, ensureSession } from "@/lib/api";
 
 type LogEvent = {
   timestamp?: string;
@@ -16,8 +17,6 @@ type LogEvent = {
   event?: string;
 };
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8100";
-
 export default function LiveLogsPage() {
   const [events, setEvents] = useState<LogEvent[]>([]);
   const [status, setStatus] = useState<"disconnected" | "connecting" | "connected" | "reconnecting" | "unavailable">("disconnected");
@@ -27,40 +26,50 @@ export default function LiveLogsPage() {
   const sourceRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     setStatus("connecting");
     setErrorMessage(null);
-    const es = new EventSource(`${API_BASE}/api/logs/stream`);
-    sourceRef.current = es;
+    void ensureSession()
+      .then(() => {
+        if (cancelled) return;
+        const es = new EventSource(`${API_BASE}/api/logs/stream`, { withCredentials: true });
+        sourceRef.current = es;
 
-    es.onopen = () => {
-      setStatus("connected");
-      setErrorMessage(null);
-    };
-    es.onerror = () => {
-      // EventSource retries automatically; show actionable state.
-      if (es.readyState === EventSource.CLOSED) {
-        setStatus("unavailable");
-        setErrorMessage("Backend unavailable. Check API is running on the configured port, then retry.");
-      } else {
-        setStatus("reconnecting");
-        setErrorMessage("Connection lost. Retrying automatically...");
-      }
-    };
-    const onEvent = (e: MessageEvent) => {
-      try {
-        const data = JSON.parse(e.data) as LogEvent;
-        setEvents((prev) => [...prev.slice(-499), data]);
-      } catch {
-        // ignore malformed lines
-      }
-    };
-    es.addEventListener("log", onEvent as EventListener);
-    es.addEventListener("system", onEvent as EventListener);
+        es.onopen = () => {
+          setStatus("connected");
+          setErrorMessage(null);
+        };
+        es.onerror = () => {
+          // EventSource retries automatically; show actionable state.
+          if (es.readyState === EventSource.CLOSED) {
+            setStatus("unavailable");
+            setErrorMessage("Backend unavailable. Check API is running on the configured port, then retry.");
+          } else {
+            setStatus("reconnecting");
+            setErrorMessage("Connection lost. Retrying automatically...");
+          }
+        };
+        const onEvent = (e: MessageEvent) => {
+          try {
+            const data = JSON.parse(e.data) as LogEvent;
+            setEvents((prev) => [...prev.slice(-499), data]);
+          } catch {
+            // ignore malformed lines
+          }
+        };
+        es.addEventListener("log", onEvent as EventListener);
+        es.addEventListener("system", onEvent as EventListener);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStatus("unavailable");
+          setErrorMessage("Backend unavailable. Check API is running on the configured port, then retry.");
+        }
+      });
 
     return () => {
-      es.removeEventListener("log", onEvent as EventListener);
-      es.removeEventListener("system", onEvent as EventListener);
-      es.close();
+      cancelled = true;
+      sourceRef.current?.close();
       sourceRef.current = null;
       setStatus("disconnected");
     };
