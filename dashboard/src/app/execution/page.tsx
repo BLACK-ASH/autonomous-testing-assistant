@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import {
   API_BASE,
+  ensureSession,
   cancelExecution,
   getExecution,
   listExecutionEvidence,
@@ -73,9 +74,10 @@ function ExecutionContent() {
     refreshList(projectId).catch((e: Error) => setError(e.message));
   }, [projectId, refreshList]);
 
-  // Live progress from Phase 0 SSE stream plus polling for terminal status.
+  // Live progress from SSE stream plus polling for terminal status.
   useEffect(() => {
-    const es = new EventSource(`${API_BASE}/api/logs/stream`);
+    let cancelled = false;
+    let es: EventSource | null = null;
     const onLog = (event: MessageEvent) => {
       try {
         const item = JSON.parse(event.data) as Record<string, unknown>;
@@ -87,8 +89,17 @@ function ExecutionContent() {
         // ignore malformed stream frames
       }
     };
-    es.addEventListener("log", onLog as EventListener);
-    return () => es.close();
+    void ensureSession()
+      .then(() => {
+        if (cancelled) return;
+        es = new EventSource(`${API_BASE}/api/logs/stream`, { withCredentials: true });
+        es.addEventListener("log", onLog as EventListener);
+      })
+      .catch((e: Error) => setError(e.message));
+    return () => {
+      cancelled = true;
+      es?.close();
+    };
   }, []);
 
   useEffect(() => {
