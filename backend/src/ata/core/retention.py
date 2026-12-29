@@ -40,12 +40,13 @@ def cleanup_execution(settings: Any, execution_id: str) -> dict[str, Any]:
     resolved = target.resolve()
     if resolved == root or not resolved.is_relative_to(root):
         raise ValueError("refusing cleanup outside runs_dir")
-    if target.exists():
-        if not target.is_dir():
-            raise ValueError("unexpected non-directory in runs_dir")
-        shutil.rmtree(target)
+    if target.exists() and not target.is_dir():
+        raise ValueError("unexpected non-directory in runs_dir")
+    # Delete DB rows (and FK cascades) first so a filesystem failure cannot leave orphaned rows.
     with db_session(settings.db_path) as conn:
         conn.execute("DELETE FROM executions WHERE id = ?", (eid,))
+    if target.exists():
+        shutil.rmtree(target)
     return {"execution_id": eid, "deleted": True}
 
 
@@ -70,6 +71,9 @@ def apply_retention(settings: Any, *, now: str | datetime | None = None) -> dict
         try:
             cleanup_execution(settings, eid)
             deleted.append(eid)
-        except (ValueError, OSError):
+        except (ValueError, OSError) as e:
+            from .logging.logger import get_logger
+
+            get_logger("retention").warning("retention cleanup skipped", execution_id=eid, error=str(e))
             continue
     return {"enabled": True, "deleted_count": len(deleted), "deleted": deleted}
