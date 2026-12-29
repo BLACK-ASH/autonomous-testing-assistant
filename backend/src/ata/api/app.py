@@ -50,6 +50,8 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.local_token = load_or_create_local_token(settings.data_dir, os.environ.get("ATA_API_TOKEN"))
     app.state.log_broker = LogBroker(extra_redaction_keys=tuple(settings.redaction_extra_keys))
+    from ata.execution.queue import recover_interrupted
+    recover_interrupted(settings.db_path, settings.runs_dir)
     from ata.execution.orchestrator import ExecutionOrchestrator
     app.state.execution_orchestrator = ExecutionOrchestrator(settings, app.state.log_broker)
     try:
