@@ -64,11 +64,11 @@ export default function Page() {
   }
 
   return (
-    <Shell title="Connected Projects" description="Connect a local MERN project by path. No project secrets are stored (env key names only).">
+    <Shell title="Connected Projects" description="Connect a local project by path. No project secrets are stored (env key names only).">
       <form onSubmit={onConnect} className="mb-6 rounded border border-slate-200 bg-white p-4 grid gap-3 md:grid-cols-3">
         <label className="text-sm">
           <div className="mb-1 text-slate-600">Project name (optional)</div>
-          <input className="w-full rounded border border-slate-300 px-3 py-2" value={name} onChange={(e) => setName(e.target.value)} placeholder="my-mern-app" />
+          <input className="w-full rounded border border-slate-300 px-3 py-2" value={name} onChange={(e) => setName(e.target.value)} placeholder="my-local-app" />
         </label>
         <label className="text-sm md:col-span-2">
           <div className="mb-1 text-slate-600">Local project path</div>

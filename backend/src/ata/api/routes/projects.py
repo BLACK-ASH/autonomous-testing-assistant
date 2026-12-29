@@ -6,8 +6,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from ata.analysis.mern import analyze_mern_project
 from ata.execution.recommendations import recommend_tests
+from ata.projects import adapters
 from ata.projects.paths import PathPolicyError, validate_project_root
 from ata.projects.repository import ProjectRepository
 
@@ -19,7 +19,7 @@ class ProjectCreate(BaseModel):
 
     name: str | None = Field(default=None, max_length=120)
     root_path: str = Field(min_length=1, max_length=2000)
-    adapter_id: str = Field(default="mern", pattern=r"^[a-z0-9_-]+$")
+    adapter_id: str | None = Field(default=None, pattern=r"^[a-z0-9_-]+$")
 
 
 def _repo(request: Request) -> ProjectRepository:
@@ -48,12 +48,14 @@ async def list_projects(request: Request) -> dict[str, Any]:
 
 @router.post("")
 async def create_project(body: ProjectCreate, request: Request) -> dict[str, Any]:
-    if body.adapter_id != "mern":
-        raise HTTPException(status_code=400, detail="Only mern adapter is supported in Phase 1")
     try:
         root = validate_project_root(body.root_path)
     except PathPolicyError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+
+    adapter_id = body.adapter_id or adapters.detect(root).adapter_id
+    if not adapters.supports(adapter_id):
+        raise HTTPException(status_code=400, detail=f"Unsupported adapter: {adapter_id}")
 
     name = (body.name or root.name).strip() or root.name
     config = {"env_key_names": [], "notes": "env values are never stored"}
@@ -62,7 +64,7 @@ async def create_project(body: ProjectCreate, request: Request) -> dict[str, Any
     for existing in repo.list():
         if Path(existing.root_path).resolve() == root:
             raise HTTPException(status_code=409, detail="Project already connected")
-    project = repo.create(name=name, root_path=str(root), adapter_id=body.adapter_id, config=config)
+    project = repo.create(name=name, root_path=str(root), adapter_id=adapter_id, config=config)
     return {"project": _project_payload(project)}
 
 
@@ -91,7 +93,7 @@ async def analyze_project(project_id: str, request: Request) -> dict[str, Any]:
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     try:
-        result = analyze_mern_project(project.root_path)
+        result = adapters.analyze(project.root_path)
     except PathPolicyError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:

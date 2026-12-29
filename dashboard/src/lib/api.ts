@@ -72,7 +72,7 @@ export async function listProjects(): Promise<{ items: Project[] }> {
 }
 
 export async function createProject(input: { name?: string; root_path: string }): Promise<{ project: Project }> {
-  return request("/api/projects", { method: "POST", body: JSON.stringify({ ...input, adapter_id: "mern" }) });
+  return request("/api/projects", { method: "POST", body: JSON.stringify(input) });
 }
 
 export async function deleteProject(id: string): Promise<{ ok: boolean }> {

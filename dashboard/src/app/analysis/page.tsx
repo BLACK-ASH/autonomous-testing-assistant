@@ -153,7 +153,7 @@ function AnalysisContent() {
 
 export default function Page() {
   return (
-    <Shell title="Project Analysis" description="Static MERN analysis: structure, scripts, env key names, routes/surfaces, symbols, and existing tests.">
+    <Shell title="Project Analysis" description="Static project analysis: structure, scripts, env key names, routes/surfaces, symbols, and existing tests.">
       <Suspense fallback={<div className="text-sm text-slate-500">Loading analysis...</div>}>
         <AnalysisContent />
       </Suspense>

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     root_path TEXT NOT NULL,
-    adapter_id TEXT NOT NULL DEFAULT 'mern',
+    adapter_id TEXT NOT NULL DEFAULT 'unassigned',
     status TEXT NOT NULL DEFAULT 'connected',
     config_json TEXT NOT NULL DEFAULT '{}', -- env KEY NAMES only, never values
     created_at TEXT NOT NULL,
