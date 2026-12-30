@@ -86,7 +86,7 @@ def test_cancel_while_queued_does_not_run_sandbox(tmp_path: object) -> None:
 
     rec = Rec()
     orch._active[rec.id] = rec  # type: ignore[assignment]
-    t = threading.Thread(target=orch._run, args=(rec, str(tmp_path), [], 10), daemon=True)  # type: ignore[arg-type]
+    t = threading.Thread(target=orch._run, args=(rec, str(tmp_path), "none", [], 10), daemon=True)  # type: ignore[arg-type]
     t.start()
     orch.cancel(rec.id)
     t.join(timeout=5)
