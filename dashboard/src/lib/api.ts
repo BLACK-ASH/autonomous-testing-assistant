@@ -7,6 +7,10 @@ export type Project = {
   adapter_id: string;
   status: string;
   config: Record<string, unknown>;
+  capabilities?: string[];
+  supported?: boolean;
+  unsupported_reason?: string | null;
+  detection?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 };
@@ -26,6 +30,9 @@ export type Analysis = {
   symbols: Array<Record<string, unknown>>;
   surfaces: Array<Record<string, unknown>>;
   test_cases: Array<Record<string, unknown>>;
+  capabilities?: string[];
+  supported?: boolean;
+  unsupported_reason?: string | null;
 };
 
 let sessionPromise: Promise<void> | null = null;

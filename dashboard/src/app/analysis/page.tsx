@@ -98,11 +98,19 @@ function AnalysisContent() {
         <Stat label="Existing tests" value={summary.test_case_count} />
       </div>
 
+      {analysis && analysis.supported === false ? (
+        <div className="mb-4 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <div className="font-medium">Unsupported project (capabilities: none/minimal)</div>
+          <div>{analysis.unsupported_reason || "No supported adapter capabilities were detected for this project."}</div>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 lg:grid-cols-2 mb-6">
         <div className="rounded border border-slate-200 bg-white p-4">
           <h2 className="font-medium mb-2">Profile</h2>
           <div className="text-sm text-slate-700 space-y-1">
             <div><span className="text-slate-500">Frameworks:</span> {frameworks}</div>
+            <div><span className="text-slate-500">Capabilities:</span> {(analysis?.capabilities || []).join(", ") || "none"}</div>
             <div><span className="text-slate-500">Env key names only:</span> {envNames.length ? envNames.join(", ") : "—"}</div>
             <div><span className="text-slate-500">Scripts:</span> {Object.keys((profile.scripts as object) || {}).length || 0}</div>
           </div>

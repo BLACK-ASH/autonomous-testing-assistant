@@ -32,6 +32,7 @@ from ata.evaluation.fixtures import fixture_digest, load_ground_truth, materiali
 from ata.evaluation.metrics import aggregate_runs, score_run
 from ata.evaluation.results import write_results
 from ata.execution.isolation import IsolationBlocked, verify_isolation
+from ata.projects import adapters
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 NODE_BIN = "/opt/ata/node/bin/node"
@@ -204,7 +205,9 @@ class ExperimentRunner:
     def run(self) -> dict[str, Any]:
         settings = Settings(data_dir=self.data_dir)
         try:
-            isolation = verify_isolation(settings)
+            mern = adapters.get_registry().get("mern")
+            bindings = tuple(getattr(getattr(mern, "metadata", None), "runtime_bindings", ()) or ()) if mern else ()
+            isolation = verify_isolation(settings, runtime_bindings=bindings)
         except IsolationBlocked as exc:
             raise RuntimeError(f"verified isolation unavailable; refusing to run evaluation: {exc}") from exc
         if self.bundle_dir.exists():
