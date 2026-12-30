@@ -1,19 +1,22 @@
-"""FastAPI app foundation (Phase 0). Local-first, no auth, no secrets exposed."""
+"""FastAPI app foundation. Local-first, loopback-only, authenticated, no secrets exposed."""
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from ata import __version__
+from ata.api.security import LocalOriginAuthMiddleware, allowed_origins, load_or_create_local_token
 from ata.core.config.settings import load_settings
 from ata.core.db import db_session
 from ata.core.logging.broker import LogBroker
 from ata.core.logging.logger import configure_logging, get_logger
 
 from .routes import (
+    auth_router,
     errors_router,
     executions_router,
     health_router,
@@ -45,7 +48,10 @@ async def lifespan(app: FastAPI):
     except Exception as e:  # noqa: BLE001 - retention must never block startup
         get_logger("retention").warning("retention cleanup skipped", error=str(e))
     app.state.settings = settings
+    app.state.local_token = load_or_create_local_token(settings.data_dir, os.environ.get("ATA_API_TOKEN"))
     app.state.log_broker = LogBroker(extra_redaction_keys=tuple(settings.redaction_extra_keys))
+    from ata.execution.queue import recover_interrupted
+    recover_interrupted(settings.db_path, settings.runs_dir)
     from ata.execution.orchestrator import ExecutionOrchestrator
     app.state.execution_orchestrator = ExecutionOrchestrator(settings, app.state.log_broker)
     try:
@@ -61,16 +67,18 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     settings = load_settings()  # validates ports early
     app = FastAPI(title="Autonomous Testing Assistant", version=__version__, lifespan=lifespan)
+    app.state.settings = settings
+    app.state.local_token = load_or_create_local_token(settings.data_dir, os.environ.get("ATA_API_TOKEN"))
+    app.add_middleware(LocalOriginAuthMiddleware)
+    # CORS added last so it wraps auth and answers preflight before auth checks.
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            f"http://localhost:{settings.dashboard_port}",
-            f"http://127.0.0.1:{settings.dashboard_port}",
-        ],
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["content-type"],
+        allow_origins=sorted(allowed_origins(settings.api_port, settings.dashboard_port)),
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["content-type", "x-ata-token", "authorization"],
     )
+    app.include_router(auth_router)
     app.include_router(health_router)
     app.include_router(logs_router)
     app.include_router(projects_router)

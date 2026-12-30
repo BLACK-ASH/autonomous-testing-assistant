@@ -97,7 +97,7 @@ class LocalizationService:
             profile = None
             if project_id:
                 profile = conn.execute(
-                    "SELECT id FROM project_profiles WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+                    "SELECT id FROM project_profiles WHERE project_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
                     (project_id,),
                 ).fetchone()
             profile_id = profile["id"] if profile else None

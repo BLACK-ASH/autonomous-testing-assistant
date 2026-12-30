@@ -28,13 +28,34 @@ export type Analysis = {
   test_cases: Array<Record<string, unknown>>;
 };
 
+let sessionPromise: Promise<void> | null = null;
+
+export function ensureSession(): Promise<void> {
+  if (!sessionPromise) {
+    sessionPromise = fetch(`${API_BASE}/api/auth/session`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`Session failed: HTTP ${res.status}`);
+      })
+      .catch((err: unknown) => {
+        sessionPromise = null;
+        throw err;
+      });
+  }
+  return sessionPromise;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  await ensureSession();
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       "content-type": "application/json",
       ...(init?.headers || {}),
     },
+    credentials: "include",
     cache: "no-store",
   });
   const text = await res.text();
@@ -51,7 +72,7 @@ export async function listProjects(): Promise<{ items: Project[] }> {
 }
 
 export async function createProject(input: { name?: string; root_path: string }): Promise<{ project: Project }> {
-  return request("/api/projects", { method: "POST", body: JSON.stringify({ ...input, adapter_id: "mern" }) });
+  return request("/api/projects", { method: "POST", body: JSON.stringify(input) });
 }
 
 export async function deleteProject(id: string): Promise<{ ok: boolean }> {

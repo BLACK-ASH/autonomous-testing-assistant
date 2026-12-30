@@ -19,11 +19,12 @@ from ata.core.db import db_session
 from ata.core.logging.broker import LogBroker
 from ata.core.logging.logger import get_logger
 from ata.core.logging.redaction import redact_event_dict, redact_text
+from ata.execution import queue as queue_mod
 from ata.execution.evidence import EvidenceStore
 from ata.execution.isolation import IsolationBlocked, build_bwrap_argv, verify_isolation
 from ata.execution.workspace import cleanup_workspace, hash_tree, prepare_workspace
 
-TERMINAL = {"passed", "failed", "cancelled", "blocked", "timeout"}
+TERMINAL = set(queue_mod.TERMINAL)
 
 
 def _now() -> str:
@@ -101,28 +102,36 @@ class ExecutionOrchestrator:
         except RuntimeError:
             pass
 
-    def _persist_execution(self, rec: ExecutionRecord) -> None:
-        with db_session(self.db_path) as conn:
+    def _persist_execution(self, rec: ExecutionRecord, *, conn: Any = None) -> None:
+        if conn is None:
+            with db_session(self.db_path) as c:
+                self._persist_execution(rec, conn=c)
+            return
+        conn.execute(
+            """
+            INSERT INTO executions(id,project_id,status,trigger,started_at,finished_at,config_snapshot_json,summary_json)
+            VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+                status=excluded.status,
+                finished_at=excluded.finished_at,
+                config_snapshot_json=excluded.config_snapshot_json,
+                summary_json=excluded.summary_json
+            """,
+            (
+                rec.id,
+                rec.project_id,
+                rec.status,
+                rec.trigger,
+                rec.started_at,
+                rec.finished_at,
+                _json(rec.config_snapshot),
+                _json(rec.summary),
+            ),
+        )
+        if rec.status in TERMINAL:
             conn.execute(
-                """
-                INSERT INTO executions(id,project_id,status,trigger,started_at,finished_at,config_snapshot_json,summary_json)
-                VALUES (?,?,?,?,?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET
-                    status=excluded.status,
-                    finished_at=excluded.finished_at,
-                    config_snapshot_json=excluded.config_snapshot_json,
-                    summary_json=excluded.summary_json
-                """,
-                (
-                    rec.id,
-                    rec.project_id,
-                    rec.status,
-                    rec.trigger,
-                    rec.started_at,
-                    rec.finished_at,
-                    _json(rec.config_snapshot),
-                    _json(rec.summary),
-                ),
+                "UPDATE execution_queue SET finished_at=? WHERE execution_id=? AND state='completed'",
+                (rec.finished_at, rec.id),
             )
 
     def _project_root(self, project_id: str) -> str:
@@ -178,16 +187,26 @@ class ExecutionOrchestrator:
         )
         with self._lock:
             self._active[execution_id] = rec
-        self._persist_execution(rec)
+            try:
+                with db_session(self.db_path) as conn:
+                    queue_mod.begin_immediate(conn)
+                    self._persist_execution(rec, conn=conn)
+                    queue_mod.enqueue(conn, execution_id, started)
+            except Exception:
+                self._active.pop(execution_id, None)
+                raise
         t = threading.Thread(target=self._run, args=(rec, project_root, tests, timeout_s), daemon=True, name=f"ata-exec-{execution_id}")
         t.start()
         return rec.as_dict()
 
     def cancel(self, execution_id: str) -> dict[str, Any] | None:
+        queue_mod.request_cancel(self.db_path, execution_id)
         with self._lock:
             rec = self._active.get(execution_id)
             if rec is None:
                 row = self.get(execution_id)
+                if row is not None:
+                    row["cancel_requested"] = True
                 return row
             rec.cancel_requested = True
             proc = rec.process
@@ -201,13 +220,43 @@ class ExecutionOrchestrator:
                     pass
         return rec.as_dict()
 
-    def _set_status(self, rec: ExecutionRecord, status: str, *, summary: dict[str, Any] | None = None) -> None:
-        rec.status = status
-        if summary is not None:
-            rec.summary = summary
-        if status in TERMINAL:
-            rec.finished_at = _now()
-        self._persist_execution(rec)
+    def _claim(self, rec: ExecutionRecord) -> bool:
+        with db_session(self.db_path) as conn:
+            try:
+                tracked = queue_mod.transition(
+                    conn, rec.id, "running", execution_status="running", last_error=None
+                )
+            except queue_mod.TransitionError as err:
+                self._log.error("execution claim rejected", execution_id=rec.id, error=str(err))
+                return False
+        if not tracked:
+            self._set_status(rec, "running")
+        return True
+
+    def _set_status(self, rec: ExecutionRecord, status: str, *, summary: dict[str, Any] | None = None) -> bool:
+        new_status = status
+        new_summary = summary if summary is not None else rec.summary
+        finished_at = _now() if status in TERMINAL else rec.finished_at
+        with db_session(self.db_path) as conn:
+            try:
+                queue_mod.transition(
+                    conn,
+                    rec.id,
+                    queue_mod.queue_state_for_status(status),
+                    execution_status=status,
+                    finished_at=finished_at,
+                )
+            except queue_mod.TransitionError as err:
+                self._log.error("invalid execution status transition", execution_id=rec.id, status=status, error=str(err))
+                return False
+            previous_status, previous_summary, previous_finished = rec.status, rec.summary, rec.finished_at
+            rec.status, rec.summary, rec.finished_at = new_status, new_summary, finished_at
+            try:
+                self._persist_execution(rec, conn=conn)
+            except Exception:
+                rec.status, rec.summary, rec.finished_at = previous_status, previous_summary, previous_finished
+                raise
+        return True
 
     def _ingest_events_file(self, rec: ExecutionRecord, events_path: Path, seen: int) -> int:
         if not events_path.is_file():
@@ -244,7 +293,8 @@ class ExecutionOrchestrator:
                 self._set_status(rec, "cancelled", summary={"cancelled": True})
                 self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": "cancelled"})
                 return
-            self._set_status(rec, "running")
+            if not self._claim(rec):
+                return
             self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": "running"})
 
             try:
@@ -349,6 +399,15 @@ class ExecutionOrchestrator:
             self._set_status(rec, "failed", summary={"error": redact_text(f"{type(e).__name__}: {e}"), "traceback": tb})
             self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": "failed", "error": type(e).__name__})
         finally:
+            if rec.status not in TERMINAL:
+                try:
+                    self._set_status(
+                        rec,
+                        "cancelled" if rec.cancel_requested else "failed",
+                        summary={"error": "execution interrupted"},
+                    )
+                except Exception as e:  # noqa: BLE001
+                    self._log.error("failed to finalize execution", execution_id=rec.id, error=str(e))
             if workspace_dir is not None:
                 try:
                     cleanup_workspace(workspace_dir, self.runs_dir)

@@ -5,7 +5,7 @@ Stores metadata/indexes; artifacts live on FS. No secret values stored.
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys=ON;
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     root_path TEXT NOT NULL,
-    adapter_id TEXT NOT NULL DEFAULT 'mern',
+    adapter_id TEXT NOT NULL DEFAULT 'unassigned',
     status TEXT NOT NULL DEFAULT 'connected',
     config_json TEXT NOT NULL DEFAULT '{}', -- env KEY NAMES only, never values
     created_at TEXT NOT NULL,
@@ -237,4 +237,18 @@ CREATE TABLE IF NOT EXISTS reports (
 );
 CREATE INDEX IF NOT EXISTS idx_reports_execution ON reports(execution_id);
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at);
+
+CREATE TABLE IF NOT EXISTS execution_queue (
+    execution_id TEXT PRIMARY KEY,
+    state TEXT NOT NULL,
+    cancel_requested INTEGER NOT NULL DEFAULT 0,
+    attempt INTEGER NOT NULL DEFAULT 0,
+    worker_pid INTEGER,
+    enqueued_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    last_error TEXT,
+    FOREIGN KEY(execution_id) REFERENCES executions(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_execution_queue_state ON execution_queue(state);
 """

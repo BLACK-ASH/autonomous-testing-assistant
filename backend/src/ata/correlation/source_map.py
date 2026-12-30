@@ -58,7 +58,7 @@ def load_analysis_snapshot(db_path: Path, project_id: str, profile_id: str | Non
             ).fetchone()
         else:
             profile = c.execute(
-                "SELECT * FROM project_profiles WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+                "SELECT * FROM project_profiles WHERE project_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (project_id,),
             ).fetchone()
         if not profile:

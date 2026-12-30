@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -18,6 +19,40 @@ router = APIRouter(prefix="/api/logs", tags=["logs"])
 
 _LOG_SCOPE = Literal["system", "project_execution"]
 _SEVERITY = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+_SEVERITIES = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
+_HEARTBEAT_SECONDS = 15
+_FILTER_KEYS = frozenset({"severity", "component", "project_id", "execution_id", "correlation_id", "test_id"})
+_SAFE_FILTER_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+
+def _parse_filters(request: Request) -> dict[str, str]:
+    unknown = set(request.query_params) - _FILTER_KEYS
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"unknown log filter: {', '.join(sorted(unknown))}")
+    filters: dict[str, str] = {}
+    for key in sorted(_FILTER_KEYS):
+        value = request.query_params.get(key)
+        if value is None or value == "":
+            continue
+        if key == "severity":
+            value = value.upper()
+            if value not in _SEVERITIES:
+                raise HTTPException(status_code=400, detail="invalid severity filter")
+        elif not _SAFE_FILTER_RE.fullmatch(value):
+            raise HTTPException(status_code=400, detail=f"invalid {key} filter")
+        filters[key] = value
+    return filters
+
+
+def _matches_filters(item: dict[str, Any], filters: dict[str, str]) -> bool:
+    for key, expected in filters.items():
+        value = item.get(key)
+        if value is None:
+            return False
+        actual = str(value).upper() if key == "severity" else str(value)
+        if actual != expected:
+            return False
+    return True
 
 
 class LogEmit(BaseModel):
@@ -44,28 +79,30 @@ class LogEmit(BaseModel):
 @router.get("/stream")
 async def stream_logs(request: Request) -> StreamingResponse:
     broker = request.app.state.log_broker
+    filters = _parse_filters(request)
 
     async def gen():
         yield sse_format({"event": "connected", "message": "log stream connected"}, event_name="system")
         try:
             async for item in broker.stream():
-                if await request.is_disconnected():
-                    break
+                if filters and not _matches_filters(item, filters):
+                    continue
                 yield sse_format(item)
-                await asyncio.sleep(0)  # allow disconnect checks under load
         except asyncio.CancelledError:
             return
 
     async def with_heartbeat():
         iterator = gen().__aiter__()
         next_item = asyncio.create_task(iterator.__anext__())
+        disconnect = asyncio.create_task(request.is_disconnected())
         try:
             while True:
-                done, _ = await asyncio.wait({next_item}, timeout=15)
-                if not done:
-                    if await request.is_disconnected():
-                        next_item.cancel()
+                done, _ = await asyncio.wait({next_item, disconnect}, timeout=_HEARTBEAT_SECONDS)
+                if disconnect in done:
+                    if disconnect.result():
                         break
+                    disconnect = asyncio.create_task(request.is_disconnected())
+                if next_item not in done:
                     yield ": keepalive\n\n"
                     continue
                 try:
@@ -76,10 +113,11 @@ async def stream_logs(request: Request) -> StreamingResponse:
                     break
                 next_item = asyncio.create_task(iterator.__anext__())
         finally:
-            if not next_item.done():
-                next_item.cancel()
-                with contextlib.suppress(Exception):
-                    await next_item
+            for task in (next_item, disconnect):
+                if not task.done():
+                    task.cancel()
+                    with contextlib.suppress(Exception):
+                        await task
             aclose = getattr(iterator, "aclose", None)
             if aclose is not None:
                 with contextlib.suppress(Exception):
