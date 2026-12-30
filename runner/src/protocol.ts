@@ -1,18 +1,20 @@
 /**
- * ATA runner JSON contract (Phase 0).
+ * ATA runner JSON contract (v0.2 adds structured generated-spec execution).
  *
  * Transport: newline-delimited JSON over stdio (one request/response per line)
  * or a single JSON object via --request-json. No secrets.
  */
 
-export const CONTRACT_VERSION = "0.1.0";
+export const CONTRACT_VERSION = "0.2.0";
+export const PROTOCOL_V1 = "ata-runner/v0";
+export const PROTOCOL_V2 = "ata-runner/v0.2";
 export const MAX_ID_LEN = 128;
 export const MAX_ACTION_LEN = 64;
 export const MAX_PAYLOAD_BYTES = 65_536;
 export const MAX_LINE_BYTES = 256 * 1024;
 
 const ACTION_RE = /^[a-z][a-z0-9_.:-]*$/;
-const ACTIONS = new Set(["ping", "contract", "browser_test"]);
+const ACTIONS = new Set(["ping", "contract", "browser_test", "execute_spec"]);
 
 export type RunnerRequest = {
   id: string;
@@ -69,7 +71,8 @@ export function handleRequest(raw: unknown): RunnerResponse {
         result: { contractVersion: CONTRACT_VERSION, actions: Array.from(ACTIONS.values()).sort() },
       };
     case "browser_test":
-      return { id: req.id, ok: false, error: { code: "ASYNC_ACTION", message: "browser_test requires async dispatch" } };
+    case "execute_spec":
+      return { id: req.id, ok: false, error: { code: "ASYNC_ACTION", message: `${req.action} requires async dispatch` } };
     default:
       return { id: req.id, ok: false, error: { code: "UNKNOWN_ACTION", message: "unknown action" } };
   }
