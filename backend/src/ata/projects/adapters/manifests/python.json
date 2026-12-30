@@ -1,0 +1,14 @@
+{
+  "adapter_id": "python",
+  "name": "Python (minimal)",
+  "version": "0.1.0",
+  "contract_version": "1.0.0",
+  "entrypoint": "ata.projects.adapters.python_adapter:PythonAdapter",
+  "description": "Minimal Python adapter for detection and capability reporting.",
+  "supported_runtimes": ["python"],
+  "capabilities": ["detect", "profile"],
+  "runtime_bindings": [],
+  "start_command": [],
+  "signal_sources": [],
+  "coverage_hook": []
+}
