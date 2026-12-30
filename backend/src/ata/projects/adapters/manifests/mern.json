@@ -1,0 +1,21 @@
+{
+  "adapter_id": "mern",
+  "name": "MERN / Node.js",
+  "version": "2.0.0",
+  "contract_version": "1.0.0",
+  "entrypoint": "ata.projects.adapters.mern:MernAdapter",
+  "description": "MERN/Node.js adapter with analysis and execution integration.",
+  "supported_runtimes": ["node", "python"],
+  "capabilities": [
+    "detect",
+    "profile",
+    "discover_surfaces",
+    "discover_tests",
+    "run_command",
+    "collect_backend_signals"
+  ],
+  "runtime_bindings": [],
+  "start_command": ["npm", "run", "start"],
+  "signal_sources": ["stdout", "stderr"],
+  "coverage_hook": ["npm", "test", "--", "--coverage"]
+}

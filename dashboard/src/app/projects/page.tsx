@@ -87,18 +87,22 @@ export default function Page() {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-600 text-xs">
             <tr>
-              { ["name", "path", "adapter", "status", "actions"].map((h) => <th key={h} className="text-left px-3 py-2 font-medium">{h}</th>) }
+              { ["name", "path", "adapter", "capabilities", "status", "actions"].map((h) => <th key={h} className="text-left px-3 py-2 font-medium">{h}</th>) }
             </tr>
           </thead>
           <tbody>
             {projects.length === 0 ? (
-              <tr><td className="px-3 py-6 text-slate-500" colSpan={5}>No projects connected yet.</td></tr>
+              <tr><td className="px-3 py-6 text-slate-500" colSpan={6}>No projects connected yet.</td></tr>
             ) : projects.map((p) => (
               <tr key={p.id} className="border-t border-slate-100 align-top">
                 <td className="px-3 py-2 font-medium">{p.name}</td>
                 <td className="px-3 py-2 font-mono text-xs text-slate-600">{p.root_path}</td>
                 <td className="px-3 py-2">{p.adapter_id}</td>
-                <td className="px-3 py-2">{p.status}</td>
+                <td className="px-3 py-2 text-xs text-slate-600">{(p.capabilities && p.capabilities.length) ? p.capabilities.join(", ") : <span className="text-amber-700">none</span>}</td>
+                <td className="px-3 py-2">
+                  <div>{p.status}</div>
+                  {!p.supported && p.unsupported_reason ? <div className="text-xs text-amber-700 mt-1 max-w-xs">{p.unsupported_reason}</div> : null}
+                </td>
                 <td className="px-3 py-2">
                   <div className="flex gap-2">
                     <button disabled={busy !== null} onClick={() => onAnalyze(p.id)} className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-50">Analyze</button>

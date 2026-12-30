@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ata.core.config.settings import Settings
+from ata.projects.adapters.contract import RuntimeBinding
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -53,6 +54,8 @@ try:
     res["external_blocked"] = False
 except OSError:
     res["external_blocked"] = True
+# Runtime bindings are opt-in explicit mounts; probe reports which ones are visible.
+res["runtime_bindings"] = sorted(os.listdir("/opt/ata/runtime")) if os.path.isdir("/opt/ata/runtime") else []
 print(json.dumps(res))
 """
 
@@ -70,6 +73,7 @@ class IsolationProbe:
     ata_src: Path
     runner_dir: Path
     browsers_dir: Path
+    runtime_bindings: tuple[RuntimeBinding, ...] = ()
     verified: bool = False
     details: dict[str, Any] = field(default_factory=dict)
 
@@ -100,6 +104,8 @@ def _bwrap_base(probe: IsolationProbe, *, artifacts: Path | None = None, job_fil
         "--setenv", "PYTHONPATH", "/opt/ata/src",
         "--setenv", "PLAYWRIGHT_BROWSERS_PATH", "/opt/ata/browsers",
     ]
+    for binding in probe.runtime_bindings:
+        args += ["--ro-bind", binding.host_path, binding.sandbox_path]
     if artifacts is not None:
         args += ["--bind", str(artifacts), "/tmp/ata-artifacts"]
         args += ["--setenv", "ATA_ARTIFACTS", "/tmp/ata-artifacts"]
@@ -134,6 +140,40 @@ def build_bwrap_argv(
     return args + ["--", *command]
 
 
+def _validate_runtime_bindings(
+    settings: Settings,
+    bindings: tuple[RuntimeBinding, ...] | list[RuntimeBinding] | None,
+) -> tuple[RuntimeBinding, ...]:
+    # Adapters may only mount explicit read-only paths inside ATA's own runtime directory.
+    allowed_host_root = (Path(settings.data_dir) / "adapter-runtime").resolve()
+    validated: list[RuntimeBinding] = []
+    seen_names: set[str] = set()
+    seen_targets: set[str] = set()
+    for binding in bindings or ():
+        if not isinstance(binding, RuntimeBinding):
+            raise IsolationBlocked("runtime binding must be a validated RuntimeBinding")
+        if binding.mode != "ro":
+            raise IsolationBlocked(f"runtime binding {binding.name!r} must be read-only")
+        if not binding.name.replace("_", "").replace("-", "").isalnum():
+            raise IsolationBlocked(f"runtime binding {binding.name!r} has invalid name")
+        host = Path(binding.host_path).resolve()
+        if not host.is_relative_to(allowed_host_root):
+            raise IsolationBlocked(f"runtime binding {binding.name!r} host path escapes allowed runtime root")
+        if not host.exists() or not (host.is_file() or host.is_dir()):
+            raise IsolationBlocked(f"runtime binding {binding.name!r} host path is missing")
+        target = Path(binding.sandbox_path)
+        if not target.is_absolute() or ".." in target.parts:
+            raise IsolationBlocked(f"runtime binding {binding.name!r} sandbox path is invalid")
+        if not str(target).startswith("/opt/ata/runtime/"):
+            raise IsolationBlocked(f"runtime binding {binding.name!r} sandbox path escapes runtime mount root")
+        if binding.name in seen_names or str(target) in seen_targets:
+            raise IsolationBlocked("runtime bindings must not contain duplicates")
+        seen_names.add(binding.name)
+        seen_targets.add(str(target))
+        validated.append(RuntimeBinding(name=binding.name, host_path=str(host), sandbox_path=str(target), mode="ro"))
+    return tuple(validated)
+
+
 def verify_isolation(
     settings: Settings,
     *,
@@ -141,6 +181,7 @@ def verify_isolation(
     python: str | None = None,
     node: str | None = None,
     browsers_dir: Path | None = None,
+    runtime_bindings: tuple[RuntimeBinding, ...] | list[RuntimeBinding] | None = None,
 ) -> IsolationProbe:
     """Verify the real sandbox boundary; raise IsolationBlocked on any missing control."""
     bwrap_bin = bwrap or shutil.which("bwrap")
@@ -166,6 +207,7 @@ def verify_isolation(
     if not browser_path.is_dir():
         raise IsolationBlocked("Playwright browsers are not installed in project-local data directory")
 
+    validated_bindings = _validate_runtime_bindings(settings, runtime_bindings)
     probe = IsolationProbe(
         bwrap=str(Path(bwrap_bin).resolve()),
         python=str(python_bin),
@@ -174,6 +216,7 @@ def verify_isolation(
         ata_src=ata_src,
         runner_dir=runner_dir,
         browsers_dir=browser_path,
+        runtime_bindings=validated_bindings,
     )
     artifacts = settings.runs_dir / "_isolation_probe"
     artifacts.mkdir(parents=True, exist_ok=True)
@@ -197,9 +240,12 @@ def verify_isolation(
         details = json.loads(completed.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError) as e:
         raise IsolationBlocked("bwrap isolation probe returned invalid result") from e
-    failed = [k for k, v in details.items() if v is not True]
+    failed = [k for k, v in details.items() if k != "runtime_bindings" and v is not True]
     if failed:
         raise IsolationBlocked(f"bwrap isolation controls failed: {', '.join(sorted(failed))}")
+    expected = sorted(b.name for b in validated_bindings)
+    if details.get("runtime_bindings") != expected:
+        raise IsolationBlocked("bwrap isolation runtime binding visibility check failed")
     probe.verified = True
     probe.details = details
     return probe

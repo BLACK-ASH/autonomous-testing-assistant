@@ -23,6 +23,8 @@ from ata.execution import queue as queue_mod
 from ata.execution.evidence import EvidenceStore
 from ata.execution.isolation import IsolationBlocked, build_bwrap_argv, verify_isolation
 from ata.execution.workspace import cleanup_workspace, hash_tree, prepare_workspace
+from ata.projects import adapters
+from ata.projects.adapters.contract import RuntimeBinding
 
 TERMINAL = set(queue_mod.TERMINAL)
 
@@ -134,12 +136,12 @@ class ExecutionOrchestrator:
                 (rec.finished_at, rec.id),
             )
 
-    def _project_root(self, project_id: str) -> str:
+    def _project_root(self, project_id: str) -> tuple[str, str]:
         with db_session(self.db_path) as conn:
-            row = conn.execute("SELECT root_path FROM projects WHERE id=?", (project_id,)).fetchone()
+            row = conn.execute("SELECT root_path, adapter_id FROM projects WHERE id=?", (project_id,)).fetchone()
         if row is None:
             raise KeyError(project_id)
-        return str(row["root_path"])
+        return str(row["root_path"]), str(row["adapter_id"] or "none")
 
     def list(self, *, project_id: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         clauses = []
@@ -169,7 +171,7 @@ class ExecutionOrchestrator:
         return self._row(row) if row else None
 
     def start(self, *, project_id: str, tests: list[dict[str, Any]], trigger: str = "manual", timeout_s: int | None = None) -> dict[str, Any]:
-        project_root = self._project_root(project_id)  # raises KeyError if missing
+        project_root, adapter_id = self._project_root(project_id)  # raises KeyError if missing
         timeout_s = max(5, int(timeout_s if timeout_s is not None else getattr(self.settings, "default_execution_timeout_s", 120)))
         timeout_s = min(timeout_s, self._max_timeout_s)
         execution_id = f"exe_{uuid4().hex[:16]}"
@@ -183,6 +185,7 @@ class ExecutionOrchestrator:
             config_snapshot={
                 "tests": [{"id": t.get("id"), "test_id": t.get("test_id"), "kind": t.get("kind"), "name": t.get("name")} for t in tests],
                 "timeout_s": timeout_s,
+                "adapter_id": adapter_id,
             },
         )
         with self._lock:
@@ -195,7 +198,7 @@ class ExecutionOrchestrator:
             except Exception:
                 self._active.pop(execution_id, None)
                 raise
-        t = threading.Thread(target=self._run, args=(rec, project_root, tests, timeout_s), daemon=True, name=f"ata-exec-{execution_id}")
+        t = threading.Thread(target=self._run, args=(rec, project_root, adapter_id, tests, timeout_s), daemon=True, name=f"ata-exec-{execution_id}")
         t.start()
         return rec.as_dict()
 
@@ -282,7 +285,14 @@ class ExecutionOrchestrator:
                 self._publish({"event_type": "execution_event", "execution_id": rec.id, **stored})
         return len(lines)
 
-    def _run(self, rec: ExecutionRecord, project_root: str, tests: list[dict[str, Any]], timeout_s: int) -> None:
+    def _runtime_bindings_for(self, adapter_id: str) -> tuple[RuntimeBinding, ...]:
+        reg = adapters.get_registry()
+        adapter = reg.get(adapter_id)
+        if adapter is None:
+            return ()
+        return tuple(getattr(adapter.metadata, "runtime_bindings", ()) or ())
+
+    def _run(self, rec: ExecutionRecord, project_root: str, adapter_id: str, tests: list[dict[str, Any]], timeout_s: int) -> None:
         acquired = self._semaphore.acquire(timeout=max(1, min(timeout_s, 300)))
         if not acquired:
             self._set_status(rec, "cancelled" if rec.cancel_requested else "blocked", summary={"error": "execution concurrency limit reached"})
@@ -298,7 +308,8 @@ class ExecutionOrchestrator:
             self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": "running"})
 
             try:
-                probe = verify_isolation(self.settings)
+                runtime_bindings = self._runtime_bindings_for(adapter_id)
+                probe = verify_isolation(self.settings, runtime_bindings=runtime_bindings)
             except IsolationBlocked as e:
                 self._set_status(rec, "blocked", summary={"error": str(e), "blocked": True})
                 self._publish({"event_type": "execution_status", "execution_id": rec.id, "status": "blocked", "error": str(e)})
