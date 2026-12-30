@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .base import DetectionResult, ProjectProfile
+from .contract import AdapterMetadata, DetectionResult, ProjectProfile
 
 _PKG_FILES = ("package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock")
 _JS_TS_CONFIGS = ("tsconfig.json", "jsconfig.json")
@@ -93,7 +93,35 @@ def _scripts(pkg: dict[str, Any]) -> dict[str, str]:
 
 
 class MernAdapter:
-    id = "mern"
+    metadata = AdapterMetadata(
+        adapter_id="mern",
+        name="MERN / Node.js",
+        version="2.0.0",
+        description="Detects and profiles MERN-style Node.js/TypeScript projects.",
+        supported_runtimes=("node", "python"),
+        capabilities=(
+            "detect",
+            "profile",
+            "discover_surfaces",
+            "discover_tests",
+            "run_command",
+            "collect_backend_signals",
+        ),
+        runtime_bindings=(),  # core sandbox already mounts required ATA/node/python runtimes
+        start_command=("npm", "run", "start"),
+        signal_sources=("stdout", "stderr"),
+        coverage_hook=("npm", "test", "--", "--coverage"),
+    )
+
+    @property
+    def id(self) -> str:
+        return self.metadata.adapter_id
+
+    def capabilities(self) -> tuple[str, ...]:
+        return self.metadata.capabilities
+
+    def supports(self, capability: str) -> bool:
+        return capability in self.metadata.capabilities
 
     def detect(self, root: Path) -> DetectionResult:
         reasons: list[str] = []
@@ -121,7 +149,17 @@ class MernAdapter:
                 reasons.append(f"{lock} found")
                 break
         detected = score >= 0.5
-        return DetectionResult(adapter_id=self.id, detected=detected, confidence=min(score, 1.0), reasons=reasons)
+        if not detected:
+            reasons.append("No MERN/Node.js project signals found.")
+        return DetectionResult(
+            adapter_id=self.id,
+            detected=detected,
+            confidence=min(score, 1.0),
+            reasons=reasons,
+            capabilities=list(self.capabilities()),
+            supported=detected,
+            unsupported_reason=None if detected else "Project does not look like a supported MERN/Node.js project.",
+        )
 
     def profile(self, root: Path) -> ProjectProfile:
         pkg = _load_json(root / "package.json") or {}
@@ -144,3 +182,27 @@ class MernAdapter:
             test_frameworks=test_frameworks,
             metadata=metadata,
         )
+
+    # Capability methods declared in metadata. They expose adapter-owned commands/signals
+    # without granting arbitrary execution.
+    def discover_surfaces(self, root: Path) -> dict[str, Any]:
+        from ata.analysis.source_index import index_project
+
+        index = index_project(root)
+        return {"surfaces": [s.__dict__ for s in index.surfaces]}
+
+    def discover_tests(self, root: Path) -> dict[str, Any]:
+        from ata.analysis.mern_analysis import discover_tests_for_root
+
+        return {"test_cases": discover_tests_for_root(root, self.profile(root).test_frameworks)}
+
+    def run_command(self, kind: str, ctx: dict[str, Any]) -> dict[str, Any]:
+        scripts = self.profile(Path(ctx["root"])).scripts
+        script = scripts.get(kind)
+        if not script:
+            raise ValueError(f"No safe script mapping for command kind '{kind}'")
+        # Return an argv-style command only; execution layer validates allowlist.
+        return {"kind": kind, "argv": ["npm", "run", kind], "script": script}
+
+    def collect_backend_signals(self, ctx: dict[str, Any]) -> dict[str, Any]:
+        return {"kind": "process_logs", "streams": ["stdout", "stderr"], "format": "text"}
