@@ -12,7 +12,8 @@
     "discover_surfaces",
     "discover_tests",
     "run_command",
-    "collect_backend_signals"
+    "collect_backend_signals",
+    "monitor"
   ],
   "runtime_bindings": [],
   "start_command": ["npm", "run", "start"],

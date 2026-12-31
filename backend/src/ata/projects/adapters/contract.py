@@ -20,6 +20,7 @@ CapabilityName = Literal[
     "discover_tests",
     "run_command",
     "collect_backend_signals",
+    "monitor",
 ]
 
 ALL_CAPABILITIES: tuple[CapabilityName, ...] = (
@@ -29,6 +30,7 @@ ALL_CAPABILITIES: tuple[CapabilityName, ...] = (
     "discover_tests",
     "run_command",
     "collect_backend_signals",
+    "monitor",
 )
 
 # Capabilities required for a project to be considered supported by ATA analysis.
