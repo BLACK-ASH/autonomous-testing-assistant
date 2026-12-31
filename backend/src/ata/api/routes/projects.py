@@ -177,6 +177,10 @@ async def analyze_project(project_id: str, request: Request) -> dict[str, Any]:
     status = "analyzed" if result.get("supported") else "unsupported"
     with _db(request) as conn:
         conn.execute("UPDATE projects SET status=?, updated_at=datetime('now') WHERE id=?", (status, project.id))
+        conn.execute(
+            "UPDATE stale_surfaces SET resolved_at=datetime('now') WHERE project_id=? AND resolved_at IS NULL",
+            (project.id,),
+        )
     latest = repo.latest_analysis(project_id)
     return {
         "project": _project_payload(repo.get(project_id) or project, detection=(result.get("profile") or {}).get("detection")),
