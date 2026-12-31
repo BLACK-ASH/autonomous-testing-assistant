@@ -450,3 +450,114 @@ export async function executeTestSuite(projectId: string, specIds?: string[]): P
 export async function listTestSuiteRuns(projectId: string): Promise<{ items: TestSuiteRun[] }> {
   return request(`/api/test-suite/runs?project_id=${encodeURIComponent(projectId)}`);
 }
+export type MonitorSourceName = "source_change" | "backend_log" | "http_exchange" | "browser";
+export type MonitorEventType = "source_change" | "backend_log" | "http_exchange" | "browser_console" | "browser_page_error";
+
+export type MonitorCapabilities = {
+  project_id: string;
+  adapter_id: string;
+  capabilities: string[];
+  supports_monitor: boolean;
+  sources: { managed: MonitorSourceName[]; attached: MonitorSourceName[] };
+  reason: string | null;
+};
+
+export type MonitorSession = {
+  monitoring_id: string;
+  project_id: string;
+  adapter_id: string;
+  mode: "managed" | "attached";
+  status: string;
+  base_url: string | null;
+  port: number | null;
+  sources: string[];
+  capabilities: string[];
+  dropped_events: number;
+  persisted_events: number;
+  stats: Record<string, unknown>;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
+export type MonitorEvent = {
+  id: string;
+  schema_version?: string;
+  monitoring_id?: string;
+  project_id?: string;
+  event_type?: MonitorEventType;
+  kind?: string;
+  source?: string;
+  severity?: string;
+  ts?: string;
+  correlation_id?: string | null;
+  message?: string;
+  file?: string | null;
+  line?: number | null;
+  stack_trace?: string | null;
+  payload?: Record<string, unknown>;
+};
+
+export type StaleSurface = {
+  project_id: string;
+  surface_id: string;
+  monitoring_id?: string | null;
+  rel_path: string;
+  reason: string;
+  marked_at: string;
+  kind?: string | null;
+  method?: string | null;
+  path?: string | null;
+  name?: string | null;
+};
+
+export async function getMonitorCapabilities(projectId: string): Promise<MonitorCapabilities> {
+  return request(`/api/monitoring/capabilities?project_id=${encodeURIComponent(projectId)}`);
+}
+
+export async function listMonitorSessions(projectId?: string): Promise<{ items: MonitorSession[] }> {
+  const q = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
+  return request(`/api/monitoring/sessions${q}`);
+}
+
+export async function startMonitorSession(body: {
+  project_id: string;
+  mode: "managed" | "attached";
+  base_url?: string | null;
+  sources?: MonitorSourceName[];
+}): Promise<{ monitoring: MonitorSession }> {
+  return request("/api/monitoring/sessions", { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function stopMonitorSession(monitoringId: string): Promise<{ monitoring: MonitorSession }> {
+  return request(`/api/monitoring/sessions/${encodeURIComponent(monitoringId)}/stop`, { method: "POST", body: "{}" });
+}
+
+export async function listMonitorEvents(params: {
+  project_id?: string;
+  monitoring_id?: string;
+  event_type?: string;
+  source?: string;
+  correlation_id?: string;
+  limit?: number;
+}): Promise<{ items: MonitorEvent[]; dropped_events: number }> {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== "") q.set(k, String(v));
+  }
+  return request(`/api/monitoring/events?${q.toString()}`);
+}
+
+export async function listStaleSurfaces(projectId: string): Promise<{ items: StaleSurface[] }> {
+  return request(`/api/monitoring/stale-surfaces?project_id=${encodeURIComponent(projectId)}`);
+}
+
+export async function reanalyzeMonitoring(projectId: string): Promise<{
+  ok: boolean;
+  profile_id: string;
+  resolved_stale_count: number;
+  stale_surfaces: StaleSurface[];
+}> {
+  return request("/api/monitoring/reanalyze", { method: "POST", body: JSON.stringify({ project_id: projectId }) });
+}
