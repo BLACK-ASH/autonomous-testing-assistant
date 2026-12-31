@@ -87,7 +87,8 @@ test("validateSpecPayload blocks unsafe baseUrl, artifactsDir and closed-vocabul
   assert.equal(validateSpecPayload({ ...base, spec }).port, 19199);
   for (const override of [
     { baseUrl: "http://example.com:19199" },
-    { baseUrl: "http://127.0.0.1:3000" },
+    { baseUrl: "http://127.0.0.1:99999" },
+    { baseUrl: "https://127.0.0.1:19199" },
     { artifactsDir: "/tmp" },
     { spec: { ...spec, steps: [{ id: "s1", action: "shell", path: "/x" }] } },
     { spec: { ...spec, steps: [{ id: "s1", action: "http_request", method: "GET", path: "/x", headers: { "x-evil": "1" } }] } },

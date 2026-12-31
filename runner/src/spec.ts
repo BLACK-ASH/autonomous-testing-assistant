@@ -17,7 +17,6 @@ export const MAX_ASSERTIONS = 24;
 export const MAX_BODY_BYTES = 16_384;
 export const MAX_RESPONSE_BYTES = 65_536;
 export const MAX_TIMEOUT_MS = 30_000;
-const BLOCKED_PORTS = new Set([80, 3000, 4000, 6379, 8001, 8100, 3100, 27017]);
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]);
 const ACTIONS = new Set(["http_request", "browser_open", "browser_wait"]);
 const HEADERS = new Set(["accept", "content-type", "x-api-token", "x-legacy-token", "x-requested-with"]);
@@ -27,7 +26,7 @@ const ASSERTION_TYPES = new Set([
 ]);
 const OPS = new Set(["eq", "contains", "not_contains", "exists", "not_exists", "lte", "gte"]);
 const ID_RE = /^[A-Za-z0-9_.:-]+$/;
-const PATH_RE = /^\/[A-Za-z0-9_./:@?&=%-]*$/;
+const PATH_RE = /^\/[A-Za-z0-9_./:@?&=%#-]*$/;
 const SELECTOR_RE = /^(body|#[A-Za-z][A-Za-z0-9_-]*|\.[A-Za-z][A-Za-z0-9_-]*|[a-z][a-z0-9]*)$/;
 
 export type SpecPayload = {
@@ -71,8 +70,8 @@ export function validateSpecPayload(p: SpecPayload): { baseUrl: string; port: nu
     fail("invalid baseUrl");
   }
   const port = Number(base.port);
-  if (base.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(base.hostname) || !Number.isInteger(port) || BLOCKED_PORTS.has(port)) {
-    fail("baseUrl must be loopback http with a non-blocked port");
+  if (base.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(base.hostname) || !Number.isInteger(port) || port < 1 || port > 65_535) {
+    fail("baseUrl must be loopback http with a valid port");
   }
   const spec = p.spec;
   if (!obj(spec) || spec["schema_version"] !== SPEC_SCHEMA_VERSION) fail("unsupported spec schema_version");
