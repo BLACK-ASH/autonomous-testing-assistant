@@ -14,7 +14,7 @@ export const MAX_PAYLOAD_BYTES = 65_536;
 export const MAX_LINE_BYTES = 256 * 1024;
 
 const ACTION_RE = /^[a-z][a-z0-9_.:-]*$/;
-const ACTIONS = new Set(["ping", "contract", "browser_test", "execute_spec"]);
+const ACTIONS = new Set(["ping", "contract", "browser_test", "execute_spec", "monitor_browser"]);
 
 export type RunnerRequest = {
   id: string;
@@ -72,6 +72,7 @@ export function handleRequest(raw: unknown): RunnerResponse {
       };
     case "browser_test":
     case "execute_spec":
+    case "monitor_browser":
       return { id: req.id, ok: false, error: { code: "ASYNC_ACTION", message: `${req.action} requires async dispatch` } };
     default:
       return { id: req.id, ok: false, error: { code: "UNKNOWN_ACTION", message: "unknown action" } };
