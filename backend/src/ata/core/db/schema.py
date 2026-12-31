@@ -5,7 +5,7 @@ Stores metadata/indexes; artifacts live on FS. No secret values stored.
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys=ON;
@@ -283,4 +283,63 @@ CREATE TABLE IF NOT EXISTS test_suite_runs (
     FOREIGN KEY(execution_id) REFERENCES executions(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_test_suite_runs_project ON test_suite_runs(project_id, created_at);
+
+-- Phase 9 development-time monitoring (additive)
+CREATE TABLE IF NOT EXISTS monitoring_sessions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    adapter_id TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    status TEXT NOT NULL,
+    base_url TEXT,
+    port INTEGER,
+    sources_json TEXT NOT NULL DEFAULT '[]',
+    capabilities_json TEXT NOT NULL DEFAULT '[]',
+    dropped_events INTEGER NOT NULL DEFAULT 0,
+    persisted_events INTEGER NOT NULL DEFAULT 0,
+    stats_json TEXT NOT NULL DEFAULT '{}',
+    error TEXT,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_monitoring_sessions_project ON monitoring_sessions(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_monitoring_sessions_status ON monitoring_sessions(status);
+
+CREATE TABLE IF NOT EXISTS monitoring_events (
+    id TEXT PRIMARY KEY,
+    schema_version TEXT NOT NULL DEFAULT '2.0',
+    monitoring_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    source TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    correlation_id TEXT NOT NULL,
+    message TEXT NOT NULL,
+    file TEXT,
+    line INTEGER,
+    stack_trace TEXT,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY(monitoring_id) REFERENCES monitoring_sessions(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_monitoring_events_monitor ON monitoring_events(monitoring_id, ts);
+CREATE INDEX IF NOT EXISTS idx_monitoring_events_project ON monitoring_events(project_id, ts);
+CREATE INDEX IF NOT EXISTS idx_monitoring_events_corr ON monitoring_events(correlation_id);
+
+CREATE TABLE IF NOT EXISTS stale_surfaces (
+    project_id TEXT NOT NULL,
+    surface_id TEXT NOT NULL,
+    monitoring_id TEXT,
+    rel_path TEXT NOT NULL,
+    surface_json TEXT NOT NULL DEFAULT '{}',
+    reason TEXT NOT NULL,
+    marked_at TEXT NOT NULL,
+    resolved_at TEXT,
+    PRIMARY KEY (project_id, surface_id),
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_stale_surfaces_project ON stale_surfaces(project_id, resolved_at);
 """
