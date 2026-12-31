@@ -194,7 +194,13 @@ def _browser_test(test: dict[str, Any]) -> dict[str, Any]:
             except ValueError:
                 continue
     result_payload = parsed.get("result") if isinstance(parsed.get("result"), dict) else {}
+    return _runner_result(test, result_payload, res)
+
+
+def _runner_result(test: dict[str, Any], result_payload: dict[str, Any], res: dict[str, Any]) -> dict[str, Any]:
     status = str(result_payload.get("status") or ("passed" if res["status"] == "passed" else "failed"))
+    if status in {"blocked", "error"}:
+        status = "blocked"
     # Ingest browser events written by the runner.
     events_file = result_payload.get("eventsFile")
     if isinstance(events_file, str) and Path(events_file).is_file():
@@ -231,7 +237,46 @@ def _browser_test(test: dict[str, Any]) -> dict[str, Any]:
         "consoleErrors": result_payload.get("consoleErrors"),
         "pageErrors": result_payload.get("pageErrors"),
         "networkEvents": result_payload.get("networkEvents"),
+        "assertions_total": result_payload.get("assertions_total"),
+        "assertions_passed": result_payload.get("assertions_passed"),
+        "assertions_failed": result_payload.get("assertions_failed"),
+        "steps": result_payload.get("steps"),
     }
+
+
+def _generated_spec(test: dict[str, Any]) -> dict[str, Any]:
+    spec = (test.get("target") or {}).get("spec") or {}
+    runner_dir = os.environ.get("ATA_RUNNER_DIR", "/opt/ata/runner")
+    artifacts = os.path.join(os.environ["ATA_ARTIFACTS"], "generated", str(test.get("test_id", "test")))
+    Path(artifacts).mkdir(parents=True, exist_ok=True)
+    port = int(test.get("base_port") or 18080)
+    payload = {
+        "protocol": "ata-runner/v0.2",
+        "baseUrl": f"http://127.0.0.1:{port}",
+        "executionId": str(test.get("execution_id")),
+        "testId": str(test.get("test_id")),
+        "artifactsDir": artifacts,
+        "specId": spec.get("spec_id"),
+        "spec": spec,
+        "limits": {"timeout_ms": min(int(test.get("timeout_s", 30)) * 1000, 30_000)},
+    }
+    req = {"protocol": "ata-runner/v0.2", "action": "execute_spec", "id": str(test.get("test_id")), "payload": payload}
+    cmd = [os.environ.get("ATA_NODE_BIN", "/opt/ata/node/bin/node"), "--import", "tsx", "src/index.ts", "--request-json", json.dumps(req)]
+    res = _run_cmd(cmd, cwd=runner_dir, timeout=max(10, int(test.get("timeout_s", 45)) + 15))
+    parsed: dict[str, Any] = {}
+    for line in (res.get("stdout") or "").splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                parsed = json.loads(line)
+            except ValueError:
+                continue
+    if not parsed.get("ok"):
+        result_payload = {"status": "blocked"}
+        emit({"source": "browser", "kind": "stderr", "severity": "ERROR", "message": str(parsed.get("error") or "runner rejected spec"), "test_id": test.get("test_id"), "execution_id": test.get("execution_id")})
+    else:
+        result_payload = parsed.get("result") if isinstance(parsed.get("result"), dict) else {}
+    return _runner_result(test, result_payload, res)
 
 
 def _project_test(test: dict[str, Any]) -> dict[str, Any]:
@@ -324,6 +369,8 @@ def run_job(job: dict[str, Any]) -> dict[str, Any]:
                 r = _http_probe(test)
             elif kind == "project_test":
                 r = _project_test(test)
+            elif kind == "generated_spec":
+                r = _generated_spec(test)
             else:
                 r = {"status": "blocked", "error": f"unsupported test kind: {kind}"}
         finally:

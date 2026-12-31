@@ -5,7 +5,7 @@ Stores metadata/indexes; artifacts live on FS. No secret values stored.
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys=ON;
@@ -251,4 +251,36 @@ CREATE TABLE IF NOT EXISTS execution_queue (
     FOREIGN KEY(execution_id) REFERENCES executions(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_execution_queue_state ON execution_queue(state);
+
+-- Phase 8: versioned generated test specs and suite runs (additive only).
+CREATE TABLE IF NOT EXISTS generated_test_specs (
+    spec_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    profile_id TEXT,
+    generation TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    schema_version TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'candidate',
+    fingerprint TEXT NOT NULL,
+    spec_json TEXT NOT NULL,
+    oracle_json TEXT NOT NULL,
+    provenance_json TEXT NOT NULL,
+    validation_reasons_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_generated_specs_project ON generated_test_specs(project_id, generation, status);
+
+CREATE TABLE IF NOT EXISTS test_suite_runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    execution_id TEXT,
+    action TEXT NOT NULL,
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+    FOREIGN KEY(execution_id) REFERENCES executions(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_test_suite_runs_project ON test_suite_runs(project_id, created_at);
 """

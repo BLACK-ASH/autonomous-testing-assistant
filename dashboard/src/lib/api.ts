@@ -381,3 +381,72 @@ export async function listReports(executionId?: string): Promise<{ reports: Repo
 export async function createReports(executionId: string, formats: Array<"json" | "html" | "csv">): Promise<{ reports: ReportRecord[] }> {
   return request("/api/reports", { method: "POST", body: JSON.stringify({ execution_id: executionId, formats }) });
 }
+
+export type GeneratedSpecRow = {
+  spec_id: string;
+  project_id: string;
+  profile_id: string | null;
+  generation: string;
+  kind: string;
+  schema_version: string;
+  status: string;
+  fingerprint: string;
+  spec: Record<string, unknown>;
+  oracle: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+  validation_reasons: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type TestSuiteRun = {
+  id: string;
+  project_id: string;
+  execution_id: string | null;
+  action: string;
+  summary: Record<string, unknown>;
+  created_at: string;
+};
+
+export type TestSuiteActionResult = {
+  specs: GeneratedSpecRow[];
+  execution_ids?: string[];
+  tests_total?: number;
+  tests_passed?: number;
+  tests_failed?: number;
+  promoted?: number;
+  rejected?: number;
+  generated?: number;
+  valid?: number;
+  adapter?: Record<string, unknown>;
+  stability?: { stable: boolean; repeats: number; spec_count: number; digest: string; reasons: string[] };
+  adapter_ok?: boolean;
+  adapter_reasons?: string[];
+  validated?: number;
+};
+
+export async function generateTestSuite(projectId: string): Promise<TestSuiteActionResult> {
+  return request("/api/test-suite/generate", { method: "POST", body: JSON.stringify({ project_id: projectId }) });
+}
+
+export async function listGeneratedSpecs(projectId: string, status?: string): Promise<{ items: GeneratedSpecRow[] }> {
+  const query = new URLSearchParams({ project_id: projectId });
+  if (status) query.set("status", status);
+  return request(`/api/test-suite/specs?${query.toString()}`);
+}
+
+export async function validateTestSuite(projectId: string): Promise<TestSuiteActionResult> {
+  return request("/api/test-suite/validate", { method: "POST", body: JSON.stringify({ project_id: projectId }) });
+}
+
+export async function promoteTestSuite(projectId: string, specIds?: string[]): Promise<TestSuiteActionResult> {
+  return request("/api/test-suite/promote", { method: "POST", body: JSON.stringify({ project_id: projectId, spec_ids: specIds }) });
+}
+
+export async function executeTestSuite(projectId: string, specIds?: string[]): Promise<TestSuiteActionResult> {
+  return request("/api/test-suite/execute", { method: "POST", body: JSON.stringify({ project_id: projectId, spec_ids: specIds }) });
+}
+
+export async function listTestSuiteRuns(projectId: string): Promise<{ items: TestSuiteRun[] }> {
+  return request(`/api/test-suite/runs?project_id=${encodeURIComponent(projectId)}`);
+}

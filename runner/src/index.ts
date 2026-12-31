@@ -1,5 +1,6 @@
 import { handleRequest, MAX_LINE_BYTES, validateRequest, type RunnerResponse, type RunnerRequest } from "./protocol.js";
 import { runBrowserTest } from "./browser.js";
+import { runSpec } from "./spec.js";
 
 function respond(obj: RunnerResponse): void {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -19,6 +20,18 @@ async function dispatch(req: RunnerRequest): Promise<RunnerResponse> {
         id: req.id,
         ok: false,
         error: { code: "BROWSER_ERROR", message: (e as Error).message.slice(0, 500) },
+      };
+    }
+  }
+  if (req.action === "execute_spec") {
+    try {
+      const result = await runSpec(req.payload as never);
+      return { id: req.id, ok: true, result };
+    } catch (e) {
+      return {
+        id: req.id,
+        ok: false,
+        error: { code: "SPEC_ERROR", message: (e as Error).message.slice(0, 500) },
       };
     }
   }
