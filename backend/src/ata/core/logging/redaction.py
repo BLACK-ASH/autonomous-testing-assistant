@@ -165,7 +165,7 @@ def redact_value(
         return {
             str(k): REDACTED
             if (name_is_secret and str(k) == "value")
-            else redact_value(str(k), v, seen, extras)
+            else redact_value(str(k), v, set(seen), extras)
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple, set)):
@@ -174,7 +174,7 @@ def redact_value(
         if oid in seen:
             return "<circular>"
         seen.add(oid)
-        redacted = [redact_value(None, v, seen, extras) for v in value]
+        redacted = [redact_value(None, v, set(seen), extras) for v in value]
         if isinstance(value, tuple):
             return tuple(redacted)
         if isinstance(value, set):

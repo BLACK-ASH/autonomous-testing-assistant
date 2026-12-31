@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ata.analysis.source_index import iter_source_files
-from ata.generation.spec import GeneratedTestSpec, SpecValidationError
+from ata.generation.spec import GeneratedTestSpec
 
 MAX_SOURCE_BYTES = 256 * 1024
 MAX_SOURCE_FILES = 300
@@ -114,7 +114,7 @@ def _extract_handler_facts(code: str) -> HandlerFacts:
 def _extract_seeds(sources: dict[str, str]) -> dict[str, list[dict[str, str]]]:
     seeds: dict[str, list[dict[str, str]]] = {}
     for code in sources.values():
-        for name, body in re.findall(r"const\s+([A-Z][A-Z0-9_]*)\s*=\s*\[([^\]]{0,2048})\]", code, re.S):
+        for name, body in re.findall(r"const\s+([A-Z][A-Z0-9_]*)\s*=\s*\[([^\]]{0,2048})\]", code, re.DOTALL):
             for obj in re.findall(r"\{([^{}]+)\}", body):
                 item = dict(re.findall(r'([A-Za-z_]\w*)\s*:\s*"([^"]*)"', obj))
                 if item.get("id"):
@@ -146,8 +146,8 @@ def _collect_source_facts(root: Path, analysis: dict[str, Any]) -> SourceFacts:
         if "client-app" in rel or "public/" in rel:
             facts.client_fetches.extend(re.findall(r'fetch\(\s*["\'](/[^"\']+)["\']', code))
             facts.client_roots.extend(re.findall(r'getElementById\(\s*["\']([A-Za-z][\w-]*)["\']\s*\)', code))
-            for fn, field in re.findall(r"function\s+(render\w+)\s*\([^)]*\)\s*\{[^}]*?map\(\([^)]*\)\s*=>\s*\w+\.(\w+)", code, re.S):
-                facts.client_render_fields[fn.lower()] = field
+            for fn, rendered in re.findall(r"function\s+(render\w+)\s*\([^)]*\)\s*\{[^}]*?map\(\([^)]*\)\s*=>\s*\w+\.(\w+)", code, re.DOTALL):
+                facts.client_render_fields[fn.lower()] = rendered
     return facts
 
 
@@ -265,8 +265,10 @@ def _t1(analysis: dict[str, Any], files: dict[str, str], ctx: dict[str, Any]) ->
 
     routes = sorted({str(s.get("path") or "") for s in (analysis.get("surfaces") or []) if s.get("kind") == "route" and str(s.get("path") or "").startswith("/")})
     for path in routes:
+        # SPA client routes are served via the app root with a hash fragment, not by the static server.
+        open_path = "/" if path == "/" else f"/#{path}"
         steps = [
-            {"id": "step_1", "action": "browser_open", "path": path, "assertions": []},
+            {"id": "step_1", "action": "browser_open", "path": open_path, "assertions": []},
             {"id": "step_2", "action": "browser_wait", "wait_ms": 300, "assertions": []},
         ]
         assertions = [
@@ -276,7 +278,7 @@ def _t1(analysis: dict[str, Any], files: dict[str, str], ctx: dict[str, Any]) ->
         add(_spec(
             generation="T1", kind="browser_step_test", name=f"T1 browser route {path}",
             surface={"kind": "route", "path": path, "name": ""}, files=files,
-            inputs={"url_path": path}, steps=steps, assertions=assertions,
+            inputs={"url_path": open_path}, steps=steps, assertions=assertions,
             derived_from=["analysis.surfaces.route"], **ctx,
         ))
 
@@ -300,10 +302,10 @@ def _t1(analysis: dict[str, Any], files: dict[str, str], ctx: dict[str, Any]) ->
             elif method == "PUT":
                 sample = {"name": "Contract Probes"}
                 inputs = {"method": "PUT", "path": concrete, "case": "update_missing_body_fields", "body": sample}
-                steps = [_http_step("step_1", "PUT", concrete, body=sample, assertions=[_status(200)])]
+                steps = [_http_step("step_1", "PUT", concrete, body=sample, assertions=[_status(404)])]
                 add(_spec(generation="T1", kind="api_step_test", name=f"T1 PUT update {path}", surface=s,
                           files=files, inputs=inputs, steps=steps, assertions=[],
-                          derived_from=["contract.rest_update"], **ctx))
+                          derived_from=["contract.rest_unknown_id"], **ctx))
         elif method == "POST":
             inputs = {"method": "POST", "path": path, "case": "empty_body"}
             steps = [_http_step("step_1", "POST", path, body={}, assertions=[_status(400)])]
@@ -328,13 +330,11 @@ def _t2(analysis: dict[str, Any], files: dict[str, str], ctx: dict[str, Any], fa
             seen.add(spec.spec_id)
             specs.append(spec)
 
-    symbols = {str(s.get("name")): s for s in (analysis.get("symbols") or []) if s.get("name")}
     for s in _concrete_surfaces(analysis):
         method, path, handler = s["method"], s["path"], str(s.get("name") or "")
         hf = facts.handlers.get(handler)
         if hf is None:
             continue
-        sym = symbols.get(handler) or {}
         prov_extra = ["analysis.symbols", "source.handler"]
 
         # Concrete random-ID lookup assertions derived from handler seed arrays.
@@ -460,8 +460,9 @@ def _t2(analysis: dict[str, Any], files: dict[str, str], ctx: dict[str, Any], fa
         if not expected:
             continue
         route_path = next((r for r in routes if collection in r), "/")
+        open_path = "/" if route_path == "/" else f"/#{route_path}"
         steps = [
-            {"id": "step_1", "action": "browser_open", "path": route_path, "assertions": []},
+            {"id": "step_1", "action": "browser_open", "path": open_path, "assertions": []},
             {"id": "step_2", "action": "browser_wait", "wait_ms": 350, "assertions": []},
         ]
         assertions = [
@@ -471,7 +472,7 @@ def _t2(analysis: dict[str, Any], files: dict[str, str], ctx: dict[str, Any], fa
         ]
         add(_spec(generation="T2", kind="browser_step_test", name=f"T2 browser {route_path} renders {collection}",
                   surface={"kind": "route", "path": route_path, "name": render_fn, "method": "GET"},
-                  files=files, inputs={"url_path": route_path, "selector": f"#{root_id}", "expected": expected},
+                  files=files, inputs={"url_path": open_path, "selector": f"#{root_id}", "expected": expected},
                   steps=steps, assertions=assertions,
                   derived_from=["source.client_fetch", "source.dom_roots", "source.seeds"], **ctx))
     return specs

@@ -5,7 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ata.generation.spec import GENERATED_SPEC_VERSION, GeneratedTestSpec, SpecValidationError, canonical_json
+from ata.generation.spec import (
+    GENERATED_SPEC_VERSION,
+    GeneratedTestSpec,
+    SpecValidationError,
+    canonical_json,
+)
 from ata.generation.strategies import generate_specs
 from ata.projects import adapters
 from ata.projects.paths import validate_project_root
@@ -72,7 +77,7 @@ def validate_generated_specs(
             GeneratedTestSpec.from_dict(spec.to_dict())
         except SpecValidationError as e:
             reasons.append(f"closed vocabulary violation: {e}")
-        ok, oracle_reasons = oracle_gate(spec)
+        _ok, oracle_reasons = oracle_gate(spec)
         reasons.extend(oracle_reasons)
         if spec.spec_id in seen_ids:
             reasons.append("duplicate spec_id")

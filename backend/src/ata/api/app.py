@@ -25,6 +25,7 @@ from .routes import (
     projects_router,
     reports_router,
     settings_router,
+    test_suite_router,
 )
 
 
@@ -87,4 +88,5 @@ def create_app() -> FastAPI:
     app.include_router(settings_router)
     app.include_router(history_router)
     app.include_router(reports_router)
+    app.include_router(test_suite_router)
     return app

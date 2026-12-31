@@ -143,6 +143,19 @@ def _validate_test(t: dict[str, Any], blocked_ports: set[int]) -> None:
         path = (t.get("target") or {}).get("path") or "/"
         if not isinstance(path, str) or not path.startswith("/") or ".." in path.split("/") or "\\" in path:
             raise HTTPException(status_code=400, detail="api_probe target.path must be a clean absolute path")
+    elif t["kind"] == "generated_spec":
+        from ata.generation.spec import GeneratedTestSpec, SpecValidationError
+
+        spec = (t.get("target") or {}).get("spec")
+        try:
+            if not isinstance(spec, dict):
+                raise SpecValidationError("missing spec")
+            GeneratedTestSpec.from_dict(spec)
+        except (SpecValidationError, TypeError, ValueError, AttributeError) as e:
+            raise HTTPException(status_code=400, detail=f"invalid generated spec: {e}") from e
+        port = t.get("base_port")
+        if not isinstance(port, int) or not (1 <= port <= 65535) or port in blocked_ports:
+            raise HTTPException(status_code=400, detail="generated_spec requires a valid non-blocked base_port")
     else:
         raise HTTPException(status_code=400, detail="unsupported inline test kind")
     _check_server(t.get("server"), blocked_ports)

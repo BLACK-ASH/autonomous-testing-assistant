@@ -38,7 +38,7 @@ SAFE_HEADER_NAMES = frozenset({
 })
 SAFE_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"})
 SAFE_ID = re.compile(r"^[A-Za-z0-9_.:-]+$")
-SAFE_PATH = re.compile(r"^/[A-Za-z0-9_./:@?&=%-]*$")
+SAFE_PATH = re.compile(r"^/[A-Za-z0-9_./:@?&=%#-]*$")
 SAFE_SELECTOR = re.compile(r"^(body|#[A-Za-z][A-Za-z0-9_-]*|\.[A-Za-z][A-Za-z0-9_-]*|[a-z][a-z0-9]*)$")
 BLOCKED_PORTS = frozenset({80, 3000, 4000, 6379, 8001, 8100, 3100, 27017})
 MAX_STEPS = 12
