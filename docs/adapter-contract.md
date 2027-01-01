@@ -8,7 +8,9 @@
 - `metadata: AdapterMetadata`: identity (`adapter_id`, `name`, `version`, `contract_version`, `description`), `supported_runtimes`, declared `capabilities`, `runtime_bindings`, and runtime metadata (`start_command`, `signal_sources`, `coverage_hook`).
 - `id`, `capabilities()`, `supports(capability)`, `detect(root)`, `profile(root)`.
 
-Capabilities: `detect`, `profile`, `discover_surfaces`, `discover_tests`, `run_command`, `collect_backend_signals`.
+Capabilities: `detect`, `profile`, `discover_surfaces`, `discover_tests`, `run_command`, `collect_backend_signals`, `monitor` (Phase 9).
+
+`monitor("plan", {"root": ...})` is declarative only (never spawns processes): it returns `adapter_id`, `runtime_bindings`, per-source support flags (`sources.source_change`, `sources.backend_log`, `sources.http_exchange`, `sources.browser`) and a validated direct-`node` `start_argv` derived from `package.json` `scripts.start` (resolving `npm run <sub>` indirection statically, rejecting inline eval/shell operators/path escapes). The monitoring service enforces the capability via `registry.invoke` and runs managed sessions inside verified bwrap isolation.
 Supported contract versions are pinned to `1.0.0`; unknown versions are rejected at manifest load.
 
 ## Registry and manifest architecture

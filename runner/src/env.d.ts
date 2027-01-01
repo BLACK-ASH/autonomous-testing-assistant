@@ -2,6 +2,8 @@ declare const process: {
   argv: string[];
   execPath: string;
   exitCode?: number | undefined;
+  on(event: string, listener: () => void): void;
+  removeListener(event: string, listener: () => void): void;
   cwd(): string;
   stdin: { setEncoding(enc: "utf8"): void } & AsyncIterable<string | Buffer>;
   stdout: { write(data: string): unknown };
@@ -22,4 +24,5 @@ declare module "node:assert/strict" {
 }
 declare module "node:child_process" {
   export function spawnSync(cmd: string, args: string[], opts: any): any;
+  export function spawn(cmd: string, args: string[], opts: any): any;
 }

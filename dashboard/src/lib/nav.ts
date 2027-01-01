@@ -11,6 +11,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/localization", label: "Fault Localization", description: "Ranked suspects and explanations." },
   { href: "/history", label: "Execution History", description: "Runs, regressions, comparisons." },
   { href: "/reports", label: "Reports", description: "Exportable evidence and summaries." },
+  { href: "/diagnose", label: "Diagnose", description: "Development-time source, backend, HTTP, and browser monitoring." },
   { href: "/logs", label: "Live System Logs", description: "Streaming structured logs." },
   { href: "/settings", label: "Settings", description: "Ports, data, redaction, retention." },
 ];

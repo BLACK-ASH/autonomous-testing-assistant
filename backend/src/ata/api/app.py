@@ -22,6 +22,7 @@ from .routes import (
     health_router,
     history_router,
     logs_router,
+    monitoring_router,
     projects_router,
     reports_router,
     settings_router,
@@ -59,10 +60,24 @@ async def lifespan(app: FastAPI):
         app.state.execution_orchestrator.set_loop(__import__("asyncio").get_running_loop())
     except RuntimeError:
         pass
+    from ata.monitoring.service import MonitoringService
+
+    app.state.monitoring_broker = LogBroker(queue_size=512, extra_redaction_keys=tuple(settings.redaction_extra_keys))
+    monitoring_service = MonitoringService(settings, app.state.monitoring_broker)
+    monitoring_service.set_loop(__import__("asyncio").get_running_loop())
+    app.state.monitoring_service = monitoring_service
     log = get_logger("api")
     log.info("backend started", api_port=settings.api_port, data_dir=str(settings.data_dir))
-    yield
-    log.info("backend stopped")
+    try:
+        yield
+    finally:
+        import asyncio
+
+        try:
+            await asyncio.to_thread(monitoring_service.shutdown)
+        except Exception as e:  # noqa: BLE001 - shutdown must always complete
+            log.warning("monitoring shutdown failed", error=type(e).__name__)
+        log.info("backend stopped")
 
 
 def create_app() -> FastAPI:
@@ -89,4 +104,5 @@ def create_app() -> FastAPI:
     app.include_router(history_router)
     app.include_router(reports_router)
     app.include_router(test_suite_router)
+    app.include_router(monitoring_router)
     return app

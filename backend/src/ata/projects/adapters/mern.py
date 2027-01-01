@@ -81,6 +81,49 @@ def _collect_env_key_names(root: Path) -> list[str]:
     return keys
 
 
+_SHELL_META = frozenset("|&;<>$`()\n\r")
+
+
+def _safe_node_start_argv(root: Path, scripts: dict[str, str]) -> list[str]:
+    import shlex
+
+    raw = scripts.get("start")
+    if not raw:
+        raise ValueError("package.json has no start script for managed monitoring")
+    # Resolve simple `npm run <sub>` indirection statically from package.json scripts only.
+    for _ in range(3):
+        parts = shlex.split(raw, posix=True)
+        if len(parts) == 3 and parts[0] == "npm" and parts[1] in {"run", "run-script"}:
+            nxt = scripts.get(parts[2])
+            if not nxt:
+                raise ValueError(f"start script references missing npm script '{parts[2]}'")
+            raw = nxt
+        else:
+            break
+    try:
+        tokens = shlex.split(raw, posix=True)
+    except ValueError as e:
+        raise ValueError(f"start script is not parseable as argv: {e}") from e
+    if not tokens or tokens[0] != "node" or len(tokens) < 2:
+        raise ValueError("managed monitoring requires a direct 'node <script>' start script")
+    script_tok: str | None = None
+    for tok in tokens[1:]:
+        if not tok or any(c in _SHELL_META for c in tok) or "~" in tok or ".." in Path(tok).parts:
+            raise ValueError("start script contains unsafe shell or traversal tokens")
+        if tok.startswith("-"):
+            if tok in {"-e", "--eval", "-p", "--print"} or not tok.startswith("--"):
+                raise ValueError(f"start script node flag '{tok}' is not allowed")
+            continue
+        if script_tok is None:
+            script_tok = tok
+    if script_tok is None:
+        raise ValueError("start script is missing a script file path")
+    resolved = (root / script_tok).resolve()
+    if not resolved.is_relative_to(root) or not resolved.is_file() or resolved.suffix not in {".js", ".mjs", ".cjs"}:
+        raise ValueError("start script entry must be an existing .js/.mjs/.cjs file inside project root")
+    return ["node", *tokens[1:]]
+
+
 def _scripts(pkg: dict[str, Any]) -> dict[str, str]:
     raw = pkg.get("scripts")
     if not isinstance(raw, dict):
@@ -106,6 +149,7 @@ class MernAdapter:
             "discover_tests",
             "run_command",
             "collect_backend_signals",
+            "monitor",
         ),
         runtime_bindings=(),  # core sandbox already mounts required ATA/node/python runtimes
         start_command=("npm", "run", "start"),
@@ -206,3 +250,20 @@ class MernAdapter:
 
     def collect_backend_signals(self, ctx: dict[str, Any]) -> dict[str, Any]:
         return {"kind": "process_logs", "streams": ["stdout", "stderr"], "format": "text"}
+
+    def monitor(self, kind: str, ctx: dict[str, Any]) -> dict[str, Any]:
+        if kind != "plan":
+            raise ValueError(f"Unsupported monitor plan kind '{kind}'")
+        root = Path(ctx["root"]).resolve()
+        start_argv = _safe_node_start_argv(root, self.profile(root).scripts)
+        return {
+            "adapter_id": self.id,
+            "runtime_bindings": [b.as_dict() for b in self.metadata.runtime_bindings],
+            "sources": {
+                "source_change": self.supports("profile"),
+                "backend_log": self.supports("collect_backend_signals"),
+                "http_exchange": self.supports("discover_surfaces"),
+                "browser": self.supports("discover_surfaces"),
+            },
+            "start_argv": start_argv,
+        }
