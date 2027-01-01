@@ -1115,7 +1115,20 @@ class MonitoringService:
             return None
         if not isinstance(m, dict):
             return None
-        return {k: m.get(k) for k in ("status", "surface_id", "method", "route_path", "file_path", "symbol_name", "line_start") if k in m}
+        if m.get("status") == "mapped" and not m.get("line_start") and m.get("file_path") and m.get("symbol_name"):
+            # Surfaces record handler name rather than symbol_id; resolve line from matching symbol.
+            file_ids = {sf.get("id") for sf in (snap.get("source_files") or []) if sf.get("rel_path") == m["file_path"]}
+            sym = next(
+                (
+                    s for s in (snap.get("symbols") or [])
+                    if s.get("source_file_id") in file_ids and s.get("name") == m["symbol_name"]
+                ),
+                None,
+            )
+            if sym:
+                m["line_start"] = sym.get("start_line")
+                m["symbol_id"] = sym.get("id")
+        return {k: m.get(k) for k in ("status", "surface_id", "method", "route_path", "file_path", "symbol_name", "symbol_id", "line_start") if k in m}
 
     def _snapshot(self, s: _Session) -> dict[str, Any] | None:
         with s.snap_lock:
